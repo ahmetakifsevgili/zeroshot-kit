@@ -1,0 +1,42 @@
+{
+  "zeroshotCmd": "D:/devhome/zeroshot-trial/node_modules/.bin/zeroshot.cmd",
+  "mingitDir": "D:/devhome/zeroshot-trial/mingit/cmd",
+  "zeroshotConfigDir": "D:/devhome/zeroshot-trial/config",
+  "zeroshotStateDir": "D:/devhome/zeroshot-trial/state",
+  "quotaCmd": "C:/Users/ahmet/AppData/Local/Programs/CodexBar/quota-live.cmd",
+  "quotaTimeoutMs": 125000,
+  "postmortem": false,
+  "lanes": [
+    {
+      "id": "agy-neon",
+      "harness": "antigravity",
+      "provider": "google",
+      "model": "gemini-4-neon-medium",
+      "family": "google",
+      "quotaRow": "antigravity",
+      "roles": ["worker", "reviewer"],
+      "enabled": true
+    },
+    {
+      "id": "codex-sol",
+      "harness": "codex",
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "family": "openai",
+      "quotaRow": "codex",
+      "roles": ["worker", "reviewer"],
+      "enabled": true
+    },
+    {
+      "id": "claude-sonnet",
+      "harness": "claude",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "family": "anthropic",
+      "quotaRow": "claude",
+      "roles": ["reviewer"],
+      "enabled": false
+    }
+  ]
+}
