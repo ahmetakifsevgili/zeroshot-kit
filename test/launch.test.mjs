@@ -230,13 +230,13 @@ test('batch reuses eligible lanes, overflows to another writer and leaves excess
     launched.push(selection.worker.id);
     return { exitCode: 0, runId: `fixture-${entry.title}` };
   };
-  const result = await runBatch(config, tasks, routing, { runsRoot, submit });
+  const result = await runBatch({ ...config, controller: 'detached' }, tasks, routing, { runsRoot, submit });
   assert.deepEqual(launched, ['codex-sol', 'agy-neon']);
   const summary = JSON.parse(await readFile(result.path, 'utf8'));
   assert.deepEqual(summary.tasks.map(({ status }) => status), ['başlatıldı', 'başlatıldı', 'bekliyor']);
   assert.match(summary.tasks[2].reason, /maxParallelRuns/);
   const lanes = config.lanes.filter(({ tier }) => tier === 2);
-  const limited = await runBatch({ ...config, lanes, maxParallelRuns: 3 }, tasks, routing, { runsRoot, submit });
+  const limited = await runBatch({ ...config, lanes, maxParallelRuns: 3, controller: 'detached' }, tasks, routing, { runsRoot, submit });
   const limitedSummary = JSON.parse(await readFile(limited.path, 'utf8'));
   assert.match(limitedSummary.tasks[2].reason, /maxParallelPerLane/);
 });
@@ -337,7 +337,7 @@ test('batch refreshes stale quota once and reselects against the new snapshot', 
     { ...task, title: 'First', risk: 'small' }, { ...task, title: 'Second', risk: 'critical' },
   ];
   const submitted = [];
-  const result = await runBatch(config, tasks, routing, { runsRoot, submit: async (_config, entry, _options, _snapshot, selection) => {
+  const result = await runBatch({ ...config, controller: 'detached' }, tasks, routing, { runsRoot, submit: async (_config, entry, _options, _snapshot, selection) => {
     submitted.push([entry.title, selection.worker.id]);
     clockTime = new Date(+now + 120_001);
     return { exitCode: 0, runId: 'fixture-first' };
@@ -360,7 +360,7 @@ test('batch shares one refresh after timeout and clears a blocked worker lane', 
     }, clock: () => clockTime, runsRoot, env: {}, findHarnesses,
   });
   const tasks = ['First', 'Second', 'Third'].map((title) => ({ ...task, title }));
-  const result = await runBatch(config, tasks, routing, {
+  const result = await runBatch({ ...config, controller: 'detached' }, tasks, routing, {
     runsRoot, submit: async (kit, entry, options, snapshot, selection, deps) => {
       assert.equal(entry.title, 'First');
       return runTask(kit, entry, options, snapshot, selection, { ...deps,
@@ -572,7 +572,7 @@ test('batch reports counts and retains capacity only for accepted or uncertain s
   const routing = { quota, now, clock: () => now, policy: config.workerPolicy, redact: (value) => value };
   const tasks = ['template error', 'spawn error', 'unknown receipt', 'wait'].map((title) => ({ ...task, title }));
   const seen = [];
-  const result = await runBatch({ ...config, maxParallelRuns: 1 }, tasks, routing, {
+  const result = await runBatch({ ...config, maxParallelRuns: 1, controller: 'detached' }, tasks, routing, {
     runsRoot, submit: async (kit, entry, options, snapshot, selection, deps) => {
       seen.push(selection.worker.id);
       return runTask(kit, entry, options, snapshot, selection, { ...deps,

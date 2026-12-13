@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { patchSoftwareChange, setupBinding, testGateBinding } from '../lib/graph.mjs';
+import { patchSoftwareChange, reviewerScopeInstruction, setupBinding, testGateBinding } from '../lib/graph.mjs';
 import { parseQuota } from '../lib/quota.mjs';
 import { chooseLanes } from '../lib/route.mjs';
 import { buildRuntime } from '../lib/runtime.mjs';
@@ -106,13 +106,19 @@ test('patchSoftwareChange gates reviews and promotes rejection feedback into the
   const gate = workerResult.otherwise;
   const [verifier, choice] = gate.children;
   const originalReviews = before.root.children[0].body.children[1].otherwise;
+  const expectedReviews = structuredClone(originalReviews);
+  for (const reviewer of expectedReviews.children[0].branches) {
+    if (reviewer.name === 'acceptance' || reviewer.name === 'code') {
+      reviewer.instructions += ` ${reviewerScopeInstruction}`;
+    }
+  }
   assert.deepEqual(graph, before);
   assert.deepEqual(workerResult.branches, before.root.children[0].body.children[1].branches);
   assert.equal(verifier.name, 'tests');
   assert.deepEqual(verifier.signals, { verdict: ['accepted', 'rejected'] });
   assert.equal(verifier.diagnostic.fields.message.type.kind, 'string');
   assert.equal(Object.hasOwn(verifier, 'instructions'), false);
-  assert.deepEqual(choice.otherwise, originalReviews);
+  assert.deepEqual(choice.otherwise, expectedReviews);
   assert.equal(choice.otherwise.children[0].name, 'parallel_reviews');
   assert.deepEqual(choice.branches[0].when.labels, ['crash', 'malformed', 'refusal', 'timeout']);
   assert.equal(choice.branches[0].node.kind, 'fail');

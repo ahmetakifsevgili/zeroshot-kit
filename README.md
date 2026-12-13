@@ -14,7 +14,7 @@ node bin/zs-run.mjs --cwd D:\devhome\zeroshot\sandbox --input fixtures\input.jso
 
 ## Risk ve kota seçimi
 
-`--risk small|normal|critical` görev riskini belirler. Basit işler için `small` önerilir. Bayrak verilmezse `normal` kullanılır. Hedefleri `--targets src/main.mjs --targets src/session.mjs` veya virgülle ayrılmış bir liste olarak ver. Dört veya daha fazla hedef ya da yol içinde `auth`, `payment`, `migration`, `schema`, `permissions`, `security`, `session` veya `billing` eşleşmesi riski her durumda `critical` yapar. Batch görevleri aynı alanları `risk` ve `targets` (dizi) olarak kabul eder. Hesaplanan sınıf karar dosyasında `risk` alanına yazılır.
+`--risk small|normal|critical` görev riskini belirler. Basit işler için `small` önerilir. Bayrak verilmezse `normal` kullanılır. Hedefleri `--targets src/main.mjs --targets src/session.mjs` veya virgülle ayrılmış bir liste olarak ver. Dört veya daha fazla hedef ya da yol içinde `auth`, `payment`, `migration`, `schema`, `permissions`, `security`, `session` veya `billing` eşleşmesi riski her durumda `critical` yapar. Batch görevleri aynı alanları `risk` ve `targets` (dizi) olarak kabul eder. Hesaplanan sınıf karar dosyasında `risk` alanına yazılır. `change_loop.maxIterations` riske göre varsayılan olarak `small: 3`, `normal: 5`, `critical: 8` ayarlanır; `zs-kit.config.json` içindeki `maxIterations` (1..10 tam sayı) ile değiştirilebilir ve karar dosyasına `maxIterations` olarak yazılır. `acceptance` ve `code` inceleyicilerine kapsam dışı varsayımsal girdileri `Advisory` sayan ve önceki turda çözülen sabitleri tekrar etmeyen kapsam yönergesi eklenir.
 
 Abonelik şeritleri yalnızca `quota-live` satırı `OK` olduğunda aday olur. Genel kullanım sınırları 5 saat için %80 ve haftalık %95’tir. Config veya şerit başına `thresholds` ile değiştirilebilir. Gönderim öncesinde ölçüm 120 saniyeyi aşmışsa en fazla bir kez yenilenir ve seçim tekrarlanır. Bayat veya geleceğe ait ölçümler ve kapanmış pencereler elenir. Gerekli CLI (`codex`, `agy`, `claude` veya `pi`) `PATH` ve `extraPath` içinde bulunamazsa gerekçe `cli-yok` olur. Bir kota engeli için yeterli sıfırlama bilgisi varsa `next`, farklı ailelerden bir yazar ve inceleyicinin yeniden birlikte seçilebileceği tahmini en erken UTC zamanıdır.
 
@@ -50,6 +50,11 @@ $env:ZEROSHOT_STATE_DIR = 'D:/devhome/zeroshot/state'
 
 `subscription-first` varsayılan yazar politikasıdır. Uygun abonelik yazarı bulunmadığında kullandıkça öde şeridine geçilir. `--worker-policy payg-first` etkin ve bağlantısı hazır OpenRouter yazarı varsa onu tercih eder. İnceleyiciler varsayılan `reviewerPolicy: "subscription-only"` ayarıyla abonelikten seçilir. `"allow-payg"` ayarıyla, inceleyici rolü verilen kullandıkça öde şeritleri de aday olabilir. Runtime dosyası bağlantı alanının adını taşır.
 
+| Şerit alanı | Açıklama |
+| --- | --- |
+| `harnessArgs` | İsteğe bağlı dizi (en fazla 8 argüman; her biri 1–200 karakter). Yalnızca worker düğümüne `harnessConfig.args` olarak aktarılır. Tehlikeli izin atlama bayrakları reddedilir. |
+| `reviewerHarnessArgs` | Aynı doğrulamaya tabi isteğe bağlı dizi; yalnızca acceptance ve code inceleme düğümlerine aktarılır. |
+
 `pi/openrouter` sağlayıcının `<yayıncı>/<model>` kimliğini kullanır. Zeroshot kimliği sağlayıcıya iletir. Örnek model kimliklerinin canlı OpenRouter kataloğundaki erişilebilirliği sınanmadı. `contextWindow` ve `maxTokens` alanları verilirse bağlamaya aktarılır. Pi adaptöründe bu limitler özel `gateway` model tanımı için kullanılır. [Zeroshot adaptör belgeleri](https://raw.githubusercontent.com/the-open-engine/zeroshot/main/docs/project/harness-adapters.md)
 
 Kullandıkça öde şeridi olan koşularda `estimatedCostUsd`, Zeroshot’un bildirdiği giriş, çıkış ve önbellekten okunan token sayısını OpenRouter’ın liste fiyatlarıyla çarpar. Önbellek okuma fiyatı yoksa giriş fiyatı uygulanır. Fiyatın alınma zamanı `pricingCollectedAt` alanındadır. Herkese açık katalog anahtarsız okunur ve 24 saat `runs/.cache/` altında tutulur. Abonelik ve ücretli şeritler birlikte kullanıldığında `costEstimateScope: "run-tokens-at-payg-rates"`, toplam tokenların ücretli modelin fiyatına göre değerlendirildiğini belirtir. Eksik token veya fiyat verisinde tahmin `null` olur ve `costEstimateReason` yazılır. Fiyat hizmetindeki hata koşunun sonucunu etkilemez. [OpenRouter model fiyat kataloğu](https://openrouter.ai/api/v1/models)
@@ -75,15 +80,15 @@ Kit gönderimden önce `decision.json` içine `submissionKey` kaydeder. Makbuz k
 ]
 ```
 
-`node bin/zs-batch.mjs --tasks tasks.json` her görev için ayrı worktree kullanır. Göreli `cwd` ve `input` yolları görev dosyasının klasöründen çözülür. Batch güncel kaldığı sürece kota ölçümünü paylaşır ve varsayılan olarak toplam iki, yazar şeridi başına bir koşu ayırır. `maxParallelRuns` ve `maxParallelPerLane` sınırları o batch için geçerlidir. Kesin gönderim öncesi hata slotu serbest bırakır. Kabulü belirsiz gönderim slotu tutar. Dolu yazar şeridinden sonra sıradaki uygun şerit denenir. `batch.json` her görevin durumunu ve başlatılan, bekleyen, hatalı görev sayılarını içerir.
+`node bin/zs-batch.mjs --tasks tasks.json` her görev için ayrı worktree kullanır. Göreli `cwd` ve `input` yolları görev dosyasının klasöründen çözülür. Batch güncel kaldığı sürece kota ölçümünü paylaşır ve varsayılan olarak toplam iki, yazar şeridi başına bir koşu ayırır. `maxParallelRuns` ve `maxParallelPerLane` sınırları o batch için geçerlidir. Windows’ta `controller: "contained"` (varsayılan) iken görevler ayrık (`--detach`) yerine aynı süreç içinde contained ön plan koşuları olarak paralel yürütülür; bir görev bittiğinde açılan slot ve yazar şeridi sıradaki bekleyen göreve verilir ve tüm görevler bitince `batch.json` ile toplu çıkış kodu üretilir. `controller: "detached"` ayarlandığında önceki ayrık gönderim davranışı korunur: kesin gönderim öncesi hata slotu serbest bırakır, kabulü belirsiz gönderim slotu tutar. Dolu yazar şeridinden sonra sıradaki uygun şerit denenir. `batch.json` her görevin durumunu ve tamamlanan/başlatılan, bekleyen, hatalı görev sayılarını içerir.
 
 | Kod | Sonuç |
 | --- | --- |
-| `0` | Ön plan koşusu `succeeded` sonucuna ulaştı, ayrık koşunun kabul makbuzu alındı, kuru koşu planı hazırlandı veya batch en az bir koşuyu hatasız gönderdi ve gönderim hatası olmadı. |
-| `1` | Koşu `failed` sonucuyla bitti veya başlatma/gönderim hatası oluştu. Batch’te hatalı veya kabulü belirsiz gönderim var ya da gönderilecek görev yok. |
+| `0` | Ön plan koşusu `succeeded` sonucuna ulaştı, ayrık koşunun kabul makbuzu alındı, kuru koşu planı hazırlandı, contained batch en az bir görevi hatasız tamamladı veya ayrık batch en az bir koşuyu hatasız gönderdi ve hata olmadı. |
+| `1` | Koşu `failed` sonucuyla bitti veya başlatma/gönderim hatası oluştu. Batch’te başarısız/hatalı (veya ayrık modda kabulü belirsiz) görev var ya da yürütülecek görev yok. |
 | `2` | Hedef test/setup yapılandırması geçersiz, test komutu eksik ve atlamaya izin verilmemiş, worktree test giriş dosyaları kirli veya yeniden gönderim ayarları geçersiz. |
-| `3` | Uygun şerit çifti yok veya batch hiç koşu başlatamadı ve görevler kota ya da kapasite nedeniyle bekliyor. |
-| `5` | Ön plan koşusu askıya alındı, gözlemden ayrıldı veya terminal sonucu doğrulanamadı. |
+| `3` | Uygun şerit çifti yok veya batch hiç koşu başlatamadı/tamamlamadı ve görevler kota ya da kapasite nedeniyle bekliyor. |
+| `5` | Ön plan koşusu (veya contained batch içindeki bir görev, başka hata yokken) askıya alındı, gözlemden ayrıldı veya terminal sonucu doğrulanamadı. |
 
 Koşuları görüntülemek için yukarıdaki config ve state ortam değişkenleriyle `& 'D:/devhome/zeroshot/node_modules/.bin/zeroshot.cmd' ui` çalıştır. [Zeroshot izleme belgeleri](https://raw.githubusercontent.com/the-open-engine/zeroshot/main/docs/guides/observe-and-control.md)
 

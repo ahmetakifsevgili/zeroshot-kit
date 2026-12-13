@@ -15,6 +15,11 @@
   "reviewerPolicy": "subscription-only",
   "maxParallelRuns": 2,
   "maxParallelPerLane": 1,
+  "maxIterations": {
+    "small": 3,
+    "normal": 5,
+    "critical": 8
+  },
   "lanes": [
     {
       "id": "agy-neon",
@@ -74,6 +79,7 @@
       "tier": 2,
       "priority": 90,
       "thresholds": { "h5": 40, "weekly": 60 },
+      "harnessArgs": ["--permission-mode", "acceptEdits"],
       "enabled": true
     },
     {
@@ -109,6 +115,7 @@
       "roles": ["worker", "reviewer"],
       "tier": 1,
       "thresholds": { "h5": 70, "weekly": 60 },
+      "harnessArgs": ["--permission-mode", "acceptEdits"],
       "enabled": true
     },
     {
