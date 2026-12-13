@@ -1,0 +1,3 @@
+{
+  "task": "In src/text.mjs, make slugify transliterate Turkish characters before slugging (ç→c, ğ→g, ı→i, İ→i, ö→o, ş→s, ü→u, including uppercase forms), so slugify('Çağrı Şükrü Öztürk') returns 'cagri-sukru-ozturk'. Keep the existing behavior for ASCII input. Add focused tests in test/text.test.mjs. Run `npm test` and make sure it passes. Do not add dependencies."
+}

@@ -1,0 +1,22 @@
+{
+  "harness": "antigravity",
+  "provider": "google",
+  "workspaceCheckpoints": false,
+  "activeMemory": { "repository": false, "graph": false },
+  "globalAgents": { "postmortem": { "enabled": false } },
+  "nodes": {
+    "worker": { "kind": "agent", "model": "gemini-4-neon-medium", "sessionScope": "node_instance" },
+    "acceptance": {
+      "kind": "agent",
+      "lane": { "harness": "codex", "provider": "openai" },
+      "model": "gpt-6.2-sol",
+      "effort": "medium"
+    },
+    "code": {
+      "kind": "agent",
+      "lane": { "harness": "codex", "provider": "openai" },
+      "model": "gpt-6.2-sol",
+      "effort": "medium"
+    }
+  }
+}
