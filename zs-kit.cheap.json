@@ -1,0 +1,63 @@
+{
+  "zeroshotCmd": "D:/devhome/zeroshot/node_modules/.bin/zeroshot.cmd",
+  "zeroshotConfigDir": "D:/devhome/zeroshot/config",
+  "zeroshotStateDir": "D:/devhome/zeroshot/state",
+  "extraPath": [
+    "D:/devhome/tools/mingit-2.56.1/cmd",
+    "D:/devhome/tools/pwsh-7.7.1",
+    "D:/devhome/tools/pi/node_modules/.bin"
+  ],
+  "quotaCmd": "C:/Users/ahmet/AppData/Local/Programs/CodexBar/quota-live.cmd",
+  "quotaTimeoutMs": 125000,
+  "postmortem": false,
+  "workerPolicy": "subscription-first",
+  "reviewerPolicy": "subscription-only",
+  "maxParallelRuns": 2,
+  "maxParallelPerLane": 1,
+  "lanes": [
+    {
+      "id": "codex-luna",
+      "harness": "codex",
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "effort": "medium",
+      "family": "openai",
+      "quotaRow": "codex",
+      "roles": [
+        "worker",
+        "reviewer"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "agy-hydrogen",
+      "harness": "antigravity",
+      "provider": "google",
+      "model": "gemini-4-hydrogen-low",
+      "family": "google",
+      "quotaRow": "antigravity",
+      "roles": [
+        "worker",
+        "reviewer"
+      ],
+      "enabled": true
+    },
+    {
+      "id": "claude-haiku",
+      "harness": "claude",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "family": "anthropic",
+      "quotaRow": "claude",
+      "roles": [
+        "worker",
+        "reviewer"
+      ],
+      "thresholds": {
+        "h5": 70,
+        "weekly": 60
+      },
+      "enabled": true
+    }
+  ]
+}

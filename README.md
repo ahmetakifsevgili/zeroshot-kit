@@ -131,3 +131,7 @@ KORUNDU   | run_02def | durum=succeeded | teslim=none | yaş=2g | temiz | teslim
 KORUNDU   | run_03ghi | durum=failed | teslim=push(itildi) | yaş=5g | temiz | koşu başarısız
 Toplam: 3, Silinebilir: 1, Korunan: 2
 ```
+
+## Ucuz şeritler (`zs-kit.cheap.json`)
+Basit işler için: `codex-luna` (gpt-6-luna medium), `agy-hydrogen` (gemini-4-hydrogen-low), `claude-haiku` (claude-haiku-5-5, claude satırı 5s<70 / hafta<60). Kullanım: `node bin/zs-run.mjs --config zs-kit.cheap.json ...`.
+2026-12-13 canlı deneme: yazar agy-hydrogen, inceleyici codex-luna; 196 sn, succeeded, testler geçti; kota farkı antigravity 5s +0,87, codex 0.
