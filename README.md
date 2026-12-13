@@ -12,7 +12,31 @@ node bin/zs-run.mjs --cwd D:\devhome\zeroshot-trial\sandbox --input fixtures\inp
 
 `--dry-run` planı oluşturur ve `runs/<UTC zaman damgası>/` altına `graph.json`, `runtime.json` ve `decision.json` yazar. Varsayılan kota kaynağı `quota-live` komutudur. Yalnız kuru koşuda, bu komutun biçimindeki test verisi `--quota-file <dosya>` ile okunabilir. `--config <dosya>` başka bir yapılandırma seçer. Ön plan koşusu NDJSON akışını `run.jsonl` dosyasına yazar ve terminal sonucu ile bildirilen `tokenUsage` verisini karar dosyasına ekler. Yazar veya farklı aileden inceleyici seçilemezse çıkış kodu `3` olur. `postmortem` config üzerinden açılabilir.
 
-Abonelik şeritlerinde genel kullanım sınırları 5 saat için %80 ve haftalık %95’tir. Config veya şerit başına `thresholds` ile değiştirilebilir. Önce küçük `priority` değeri, sonra yaklaşan haftalık sıfırlama ve kota yükü dikkate alınır. Claude Sonnet yalnızca yedek inceleyicidir. Sırası `90`, sınırları 5 saat için %40 ve haftalık %60’tır.
+## Risk ve kota seçimi
+
+`--risk small|normal|critical` görev riskini belirler. Varsayılan `normal` değeridir. Hedefleri `--targets src/main.mjs --targets src/session.mjs` veya virgülle ayrılmış bir liste olarak ver. Dört veya daha fazla hedef ya da yol içinde `auth`, `payment`, `migration`, `schema`, `permissions`, `security`, `session` veya `billing` eşleşmesi riski her durumda `critical` yapar. Batch görevleri aynı alanları `risk` ve `targets` (dizi) olarak kabul eder. Hesaplanan sınıf karar dosyasında `risk` alanına yazılır.
+
+Abonelik şeritleri yalnızca `quota-live` satırı `OK` olduğunda aday olur. Genel kullanım sınırları 5 saat için %80 ve haftalık %95’tir. Config veya şerit başına `thresholds` ile değiştirilebilir. 120 saniyeden eski veya geleceğe ait ölçümler ve kapanmış pencereler elenir. Bir kota engeli için yeterli sıfırlama bilgisi varsa `next`, farklı ailelerden bir yazar ve inceleyicinin yeniden birlikte seçilebileceği tahmini en erken UTC zamanıdır. CLI bu zamanı da gösterir.
+
+Kritik görevlerde yüksek `tier` önceliklidir ve varsayılan tier 1’dir. `strong: true` abonelik şeridinin 5 saatlik kullanımı en fazla %50, haftalık kullanımı en fazla %70 olabilir. Aksi durumda gerekçe `strong-reserve` olur. Yazarın ödeme tercihi, uygun şeritler arasındaki seçime uygulanır. Her rol içinde sıralama kritik görevlerde tier ile başlar, ardından küçük `priority`, kalibre edilmiş başarı oranı, gözlenen maliyet, 24 saat içinde haftalık sıfırlama (kullanım en fazla %90 ise), kullanım baskısı ve config sırası gelir.
+
+`agy-claude-sonnet` ve `agy-claude-opus` yazar veya inceleyici olabilir. İkisi de `antigravity-claude` kota satırını ve `anthropic` ailesini kullanır. Claude Code üzerindeki `claude-sonnet`, ayrı `claude` satırından seçilen yedek inceleyicidir. Sırası `90`, sınırları 5 saat için %40 ve haftalık %60’tır. Aile kontrolü üç Claude şeridini birbiriyle eşleştirmez.
+
+Ön plan koşusundan önce ve sonra kota okunur. Aynı pencerenin geçerli kaldığı ve kullanımın düşmediği ölçümlerde `quotaDelta.worker` ve `quotaDelta.reviewer` alanları `five` ve `week` değişimlerini yüzde puan olarak saklar. Geçersiz pencerenin farkı `null` olur. Değerler sağlayıcının paylaşılan kullanımını ölçer. Yazar ve inceleyici aynı kota satırındaysa rol farkları atlanır. Ayrık ve batch koşularında `quotaDelta` kaydedilmez.
+
+Kit her şerit, rol ve risk için son 40 terminal kararı kullanır. Başarı, `succeeded` sonucunun akışta gözlenen tek bir yazar çalıştırmasıyla alınmasıdır. Her iki seçili rol için bu koşu sonucu kullanılır. Başarısız terminal sonuçlar negatif sayılır. Yazar turu kanıtı bulunmayan başarılı eski kayıtlar başarı oranına girmez. En az beş değerlendirilebilir sonuçta başarı %60’ın altındaysa gerekçe `low-acceptance` olur. Her iki kota penceresi için en az üç geçerli fark ölçüldüğünde medyan hesaplanır. Medyanın 1,5 katı, ilgili pencerenin kalan 80 veya 95 puanlık payını aşarsa gerekçe `reserve` olur. Başarı ve gözlenen maliyet, ilgili ölçüme bütün rol adayları sahipse sıralamada kullanılır.
+
+### Team-runtime taşıma tablosu
+
+| Team-runtime | Zeroshot Kit |
+| --- | --- |
+| `parseLive`, `usable` | `parseQuota`, `freshQuota`, `quotaEligibility`. Kota satırları sağlayıcıya göre ayrı doğrulanır. |
+| `sample` | `sampleQuota` ve ön plan koşusunun `quotaDelta` alanı. |
+| `classify` | `classifyRisk` ve tekil/batch görev girdileri. |
+| `learning`, `stats` | `readHistory`, `laneStats` ve Zeroshot akışından alınan `firstPass`. |
+| `rank`, `tierFor`, `isStrong`, `strongHeadroom` | Rol bazlı yapılandırılabilir sıralama, kota rezervleri ve `next`. |
+| `authors`, `poolFor` | Config rolleri ve yazarla farklı aileden inceleyici seçimi. |
+| Planlama, kontrollü yazım rolleri, el değiştirme geçmişi ve düzeltmede eski yazarı tercih etme | Kit tek koşuda sabit bir yazar ve inceleyici seçer. Bu orkestratör durumları ve planlama profilleri taşınmadı. |
 
 ## OpenRouter
 
@@ -27,6 +51,8 @@ $env:ZEROSHOT_STATE_DIR = 'D:/devhome/zeroshot/state'
 `subscription-first` varsayılan yazar politikasıdır. Uygun abonelik yazarı bulunmadığında kullandıkça öde şeridine geçilir. `--worker-policy payg-first` etkin ve bağlantısı hazır OpenRouter yazarı varsa onu tercih eder. İnceleyiciler varsayılan `reviewerPolicy: "subscription-only"` ayarıyla abonelikten seçilir. `"allow-payg"` ayarıyla, inceleyici rolü verilen kullandıkça öde şeritleri de aday olabilir. Runtime dosyası bağlantı alanının adını taşır.
 
 `pi/openrouter` sağlayıcının `<yayıncı>/<model>` kimliğini kullanır. Zeroshot kimliği sağlayıcıya iletir. Örnek model kimliklerinin canlı OpenRouter kataloğundaki erişilebilirliği sınanmadı. `contextWindow` ve `maxTokens` alanları verilirse bağlamaya aktarılır. Pi adaptöründe bu limitler özel `gateway` model tanımı için kullanılır. [Zeroshot adaptör belgeleri](https://raw.githubusercontent.com/the-open-engine/zeroshot/main/docs/project/harness-adapters.md)
+
+Kullandıkça öde şeridi olan koşularda `estimatedCostUsd`, Zeroshot’un bildirdiği giriş, çıkış ve önbellekten okunan token sayısını OpenRouter’ın liste fiyatlarıyla çarpar. Önbellek okuma fiyatı yoksa giriş fiyatı uygulanır. Fiyatın alınma zamanı `pricingCollectedAt` alanındadır. Herkese açık katalog anahtarsız okunur ve 24 saat `runs/.cache/` altında tutulur. Abonelik ve ücretli şeritler birlikte kullanıldığında `costEstimateScope: "run-tokens-at-payg-rates"`, toplam tokenların ücretli modelin fiyatına göre değerlendirildiğini belirtir. Eksik token veya fiyat verisinde tahmin `null` olur ve `costEstimateReason` yazılır. Fiyat hizmetindeki hata koşunun sonucunu etkilemez. [OpenRouter model fiyat kataloğu](https://openrouter.ai/api/v1/models)
 
 ## Git teslimi ve paralel koşular
 
@@ -72,4 +98,4 @@ Hedef deponun kökünde isteğe bağlı bir `zs-kit.json` kullan:
 
 Varsayılan zaman aşımı 600 saniyedir. `zs-kit.json` bulunamazsa kapı `package.json` içindeki `scripts.test` için `npm test` çalıştırır. İki kaynak da komut sağlamazsa kapı `no test command configured` mesajıyla geçer. `decision.json` içindeki `testCommandSource` alanı, planlama sırasında `cli`, `zs-kit.json`, `package.json` veya `none` değerini kaydeder. Dosya tabanlı komutu kapı çalıştığı anda kendi çalışma alanından okur. Komut hedef deponun kabuğunda çalışır. Çıktının son bölümü, komut ve çıkış durumuyla birlikte en fazla 6000 karakter olarak kaydedilir. Windows `.cmd` sarmalayıcılarında komut satırı argümanları çift tırnak, yüzde işareti veya satır sonu içeremez.
 
-Kit testlerini `npm test` ile çalıştır. Alt süreç izinleri kısıtlıysa `node --test --test-isolation=none test/kit.test.mjs test/launch.test.mjs` süreç başlatmayan testleri çalıştırır.
+Kit testlerini `npm test` ile çalıştır. Alt süreç izinleri kısıtlıysa `node --test --test-isolation=none test/kit.test.mjs test/launch.test.mjs test/routing.test.mjs` süreç başlatmayan testleri çalıştırır.

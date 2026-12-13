@@ -26,6 +26,8 @@ async function main() {
         cwd: typeof raw?.cwd === 'string' && raw.cwd.trim() ? resolve(dirname(taskFile), raw.cwd) : null,
         testCommand: raw?.testCommand,
         testTimeout: raw?.testTimeout,
+        risk: raw?.risk,
+        targets: raw?.targets,
       };
       await validateTask(task);
       tasks.push(task);

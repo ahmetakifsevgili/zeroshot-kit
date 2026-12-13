@@ -37,6 +37,29 @@
       "enabled": true
     },
     {
+      "id": "agy-claude-sonnet",
+      "harness": "antigravity",
+      "provider": "google",
+      "model": "claude-sonnet-5-5-low",
+      "family": "anthropic",
+      "quotaRow": "antigravity-claude",
+      "roles": ["reviewer", "worker"],
+      "tier": 1,
+      "enabled": true
+    },
+    {
+      "id": "agy-claude-opus",
+      "harness": "antigravity",
+      "provider": "google",
+      "model": "claude-opus-5-5-high",
+      "family": "anthropic",
+      "quotaRow": "antigravity-claude",
+      "roles": ["reviewer", "worker"],
+      "tier": 2,
+      "strong": true,
+      "enabled": true
+    },
+    {
       "id": "claude-sonnet",
       "harness": "claude",
       "provider": "anthropic",

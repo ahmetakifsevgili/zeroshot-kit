@@ -1,4 +1,5 @@
 node_modules/
+# Run artifacts and the OpenRouter price cache (runs/.cache/).
 runs/
 .zs-kit/
 node-compile-cache/

@@ -11,7 +11,7 @@ import { readyPaygLanes, secretRedactor } from '../lib/connections.mjs';
 import { patchSoftwareChange } from '../lib/graph.mjs';
 import { parseQuota } from '../lib/quota.mjs';
 import { rankLanes, selectLanes } from '../lib/route.mjs';
-import { runOptions, runTask } from '../lib/run.mjs';
+import { prepareRouting, runOptions, runTask, selectTaskLanes } from '../lib/run.mjs';
 
 const config = await readConfig(defaultConfig);
 const graph = await readFile(new URL('../fixtures/software-change.none.graph.json', import.meta.url), 'utf8');
@@ -166,14 +166,16 @@ test('detached receipt persists runId while the fake API key stays out of genera
   assert.deepEqual(worker.connections, { openrouter: ['OPENROUTER_API_KEY'] });
   assert.equal(worker.contextWindow, 128_000);
   assert.equal(worker.maxTokens, 8192);
-  assert.equal(JSON.parse(files[2]).runId, 'fixture-run-id');
+  const decision = JSON.parse(files[2]);
+  assert.equal(decision.runId, 'fixture-run-id');
+  assert.equal(decision.quotaDelta, undefined);
+  assert.equal(decision.costEstimateReason, 'token-usage-unavailable');
   assert.equal(result.exitCode, 0);
 });
 
 test('batch reuses eligible lanes, overflows to another writer and leaves excess tasks queued', async (t) => {
   const runsRoot = await tempRoot(t);
-  const ranked = rankLanes({ lanes: config.lanes, quota, now });
-  const routing = { quota, now, ranked, policy: config.workerPolicy, redact: (text) => text };
+  const routing = { quota, now, clock: () => now, policy: config.workerPolicy, redact: (text) => text };
   const tasks = [1, 2, 3].map((index) => ({ ...task, title: `Task ${index}` }));
   Object.assign(tasks[0], { testCommand: 'npm --prefix web test', testTimeout: 20 });
   const launched = [];
@@ -195,4 +197,70 @@ test('batch reuses eligible lanes, overflows to another writer and leaves excess
   const limited = await runBatch({ ...config, maxParallelRuns: 3 }, tasks, routing, { runsRoot, submit });
   const limitedSummary = JSON.parse(await readFile(limited.path, 'utf8'));
   assert.match(limitedSummary.tasks[2].reason, /maxParallelPerLane/);
+});
+
+test('foreground run writes risk, first-pass evidence and both quota deltas to decision.json', async (t) => {
+  const runsRoot = await tempRoot(t);
+  let clockTime = now;
+  let measurements = 0;
+  const measure = async () => {
+    if (++measurements === 1) return quota;
+    clockTime = new Date(+now + 60_000);
+    return {
+      ...quota, codex: { ...quota.codex, h5: 4, weekly: 53 },
+      antigravity: { ...quota.antigravity, h5: 20.5, weekly: 63 },
+    };
+  };
+  const routing = await prepareRouting(config, {}, {
+    measure, clock: () => clockTime, runsRoot, env: {},
+  });
+  const critical = { ...task, targets: ['src/session.mjs'] };
+  const selection = selectTaskLanes(config, critical, routing);
+  const spawn = () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+    setImmediate(() => {
+      clockTime = new Date(+now + 30_000);
+      const active = { status: { activeExecutions: [{ node: 'worker', execution: 'fixture-exec' }] } };
+      child.stdout.end([active, active, { status: { terminalResult: { status: 'succeeded' } } }]
+        .map((event) => JSON.stringify(event)).join('\n'));
+      child.stderr.end();
+      child.emit('close', 0, null);
+    });
+    return child;
+  };
+  const result = await runTask(config, critical, runOptions({}), routing, selection, {
+    capture: async () => graph, spawn, runsRoot,
+  });
+  const decision = JSON.parse(await readFile(join(result.runDir, 'decision.json'), 'utf8'));
+  assert.equal(measurements, 2);
+  assert.equal(decision.risk, 'critical');
+  assert.equal(decision.firstPass, true);
+  assert.deepEqual(decision.quotaDelta, {
+    scope: 'shared-provider-window', measuredAt: clockTime.toISOString(),
+    worker: { five: 1, week: 2 }, reviewer: { five: 0.5, week: 1 },
+  });
+  assert.equal(decision.estimatedCostUsd, undefined);
+});
+
+test('batch rechecks the single snapshot against each task launch time', async (t) => {
+  const runsRoot = await tempRoot(t);
+  let clockTime = now;
+  let measurements = 0;
+  const routing = await prepareRouting(config, {}, {
+    measure: async () => { measurements++; return quota; }, clock: () => clockTime, runsRoot, env: {},
+  });
+  const tasks = [
+    { ...task, title: 'First', risk: 'small' }, { ...task, title: 'Second', risk: 'critical' },
+  ];
+  const submitted = [];
+  const result = await runBatch(config, tasks, routing, { runsRoot, submit: async (_config, entry) => {
+    submitted.push(entry.title);
+    clockTime = new Date(+now + 120_001);
+    return { exitCode: 0, runId: 'fixture-first' };
+  } });
+  const summary = JSON.parse(await readFile(result.path, 'utf8'));
+  assert.equal(measurements, 1);
+  assert.deepEqual(submitted, ['First']);
+  assert.equal(summary.tasks[1].status, 'bekliyor');
+  assert.match(summary.tasks[1].reason, /stale-quota/);
 });
