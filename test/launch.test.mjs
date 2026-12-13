@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { test } from 'node:test';
+import { runBatch } from '../lib/batch.mjs';
+import { defaultConfig, readConfig, zeroshotEnv } from '../lib/config.mjs';
+import { readyPaygLanes, secretRedactor } from '../lib/connections.mjs';
+import { patchSoftwareChange } from '../lib/graph.mjs';
+import { parseQuota } from '../lib/quota.mjs';
+import { rankLanes, selectLanes } from '../lib/route.mjs';
+import { runOptions, runTask } from '../lib/run.mjs';
+
+const config = await readConfig(defaultConfig);
+const graph = await readFile(new URL('../fixtures/software-change.none.graph.json', import.meta.url), 'utf8');
+const quota = parseQuota([
+  'codex: 5h=3% | weekly=51% | reset=00:14 | status=OK | wreset=2026-12-19 19:47',
+  'antigravity: 5h=20% | weekly=62% | reset=09:21 | status=OK | wreset=2026-12-19 18:00',
+].join('\n'));
+const now = new Date(2026, 11, 13, 20);
+const task = { title: 'Task', input: 'input.json', cwd: '.' };
+const payg = { ...config.lanes.find(({ id }) => id === 'or-deepseek-flash'), enabled: true };
+
+async function tempRoot(t) {
+  const root = await mkdtemp(join(tmpdir(), 'zs-kit-launch-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('Zeroshot receives PATH additions in order and config keeps two opt-in payg workers', () => {
+  const env = zeroshotEnv(config, { PATH: 'original' });
+  assert.deepEqual(env.PATH.split(delimiter), [...config.extraPath, 'original']);
+  const lanes = config.lanes.filter(({ billing }) => billing === 'payg');
+  assert.deepEqual(lanes.map(({ id }) => id), ['or-deepseek-flash', 'or-glm-flash']);
+  assert.ok(lanes.every(({ enabled }) => enabled === false));
+});
+
+test('payg probes connection metadata once for all enabled lanes missing an environment field', async () => {
+  const glm = { ...config.lanes.find(({ id }) => id === 'or-glm-flash'), enabled: true };
+  let calls = 0;
+  const capture = async (program, args) => {
+    calls++;
+    assert.equal(program, config.zeroshotCmd);
+    assert.deepEqual(args, ['connection', 'list']);
+    return JSON.stringify([{ key: 'openrouter', kind: 'static', fields: ['OPENROUTER_API_KEY'] }]);
+  };
+  assert.deepEqual(await readyPaygLanes([payg, glm], { env: {}, zeroshotCmd: config.zeroshotCmd, capture }),
+    new Set([payg.id, glm.id]));
+  assert.deepEqual(await readyPaygLanes([payg], { env: { OPENROUTER_API_KEY: 'fixture-only' }, capture }), new Set([payg.id]));
+  assert.equal(calls, 1);
+  assert.equal((await readyPaygLanes([payg], { env: {}, capture: async () => '[]' })).size, 0);
+});
+
+test('detach requires a worktree and delivery graphs must retain the post-review verifier', () => {
+  assert.throws(() => runOptions({ detach: true }), /--worktree/);
+  assert.throws(() => runOptions({ 'quota-file': 'quota.txt' }), /--dry-run/);
+  assert.throws(() => patchSoftwareChange(JSON.parse(graph), {
+    gateCommand: ['node', defaultConfig], delivery: 'pull_request',
+  }), /deliver must follow reviews/);
+});
+
+test('pull-request delivery keeps the graph gate and records native receipt links', async (t) => {
+  const runsRoot = await tempRoot(t);
+  const template = JSON.parse(graph);
+  const reviewResult = template.root.children[0].body.children[1].otherwise.children[1];
+  reviewResult.branches[1].node = {
+    kind: 'seq', name: 'pull_request_delivery', children: [{ kind: 'verifier', name: 'deliver' }],
+  };
+  const env = zeroshotEnv(config, {});
+  const selection = selectLanes(rankLanes({ lanes: config.lanes, quota, now }));
+  const capture = async (_program, args) => {
+    if (args[0] === 'template') {
+      assert.deepEqual(args, ['template', 'show', 'software-change', '--delivery', 'pull_request', '--json']);
+      return JSON.stringify(template);
+    }
+    assert.deepEqual(args, ['status', 'fixture-pr-run']);
+    return JSON.stringify({ metadata: { deliveryReceipt: {
+      headBranch: 'feature/fixture', links: { url: 'https://example.test/pull/1' },
+    } } });
+  };
+  const spawn = () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+    setImmediate(() => {
+      child.stdout.end(JSON.stringify({ runId: 'fixture-pr-run', terminalResult: { status: 'succeeded' } }));
+      child.stderr.end();
+      child.emit('close', 0, null);
+    });
+    return child;
+  };
+  const result = await runTask(config, task, runOptions({ delivery: 'pull_request', 'no-pr-feedback': true }),
+    { env, quota, now, redact: secretRedactor(env) }, selection, { capture, spawn, runsRoot });
+  const read = async (name) => JSON.parse(await readFile(join(result.runDir, name), 'utf8'));
+  const runtime = await read('runtime.json');
+  const patched = await read('graph.json');
+  const decision = await read('decision.json');
+  assert.deepEqual(runtime.nodes.deliver, { kind: 'git_delivery', pullRequestFeedback: 'ignore' });
+  const [testNode, testResult] = patched.root.children[0].body.children[1].otherwise.children;
+  assert.equal(testNode.name, 'tests');
+  assert.deepEqual(testResult.otherwise.children[1], reviewResult);
+  assert.equal(decision.branch, 'feature/fixture');
+  assert.equal(decision.pullRequestUrl, 'https://example.test/pull/1');
+});
+
+test('detached receipt persists runId while the fake API key stays out of generated files and output', async (t) => {
+  const runsRoot = await tempRoot(t);
+  const fakeKey = 'sk-or-v1-W2-fake-credential-test';
+  const env = zeroshotEnv(config, { OPENROUTER_API_KEY: fakeKey });
+  const lanes = [...config.lanes.filter(({ billing }) => billing !== 'payg'), { ...payg, maxTokens: 8192, contextWindow: 128_000 }];
+  const redact = secretRedactor(env, lanes);
+  const selection = selectLanes(rankLanes({ lanes, quota, now, readyPayg: new Set([payg.id]) }), { workerPolicy: 'payg-first' });
+  const spawn = (program, args, spawnOptions) => {
+    assert.equal(program, config.zeroshotCmd);
+    assert.ok(args.includes('--worktree'));
+    assert.equal(args[args.indexOf('--worktree-base') + 1], 'remote');
+    assert.ok(args.includes('--detach'));
+    assert.equal(spawnOptions.env.OPENROUTER_API_KEY, fakeKey);
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+    setImmediate(() => {
+      child.stdout.end(JSON.stringify({ runId: 'fixture-run-id', detail: fakeKey }, null, 2));
+      child.stderr.end(`diagnostic ${fakeKey}\n`);
+      child.emit('close', 0, null);
+    });
+    return child;
+  };
+  const result = await runTask(config, task, runOptions({ worktree: true, 'worktree-base': 'remote', detach: true }),
+    { env, redact, quota, now }, selection, { capture: async () => graph, spawn, runsRoot });
+  const files = await Promise.all(['graph.json', 'runtime.json', 'decision.json', 'run.jsonl']
+    .map((name) => readFile(join(result.runDir, name), 'utf8')));
+  for (const content of files) assert.equal(content.includes(fakeKey), false);
+  assert.equal(redact(`diagnostic ${fakeKey}`), 'diagnostic [REDACTED]');
+  assert.match(files[3], /\[REDACTED\]/);
+  const worker = JSON.parse(files[1]).nodes.worker;
+  assert.deepEqual(worker.connections, { openrouter: ['OPENROUTER_API_KEY'] });
+  assert.equal(worker.contextWindow, 128_000);
+  assert.equal(worker.maxTokens, 8192);
+  assert.equal(JSON.parse(files[2]).runId, 'fixture-run-id');
+  assert.equal(result.exitCode, 0);
+});
+
+test('batch reuses eligible lanes, overflows to another writer and leaves excess tasks queued', async (t) => {
+  const runsRoot = await tempRoot(t);
+  const ranked = rankLanes({ lanes: config.lanes, quota, now });
+  const routing = { quota, now, ranked, policy: config.workerPolicy, redact: (text) => text };
+  const tasks = [1, 2, 3].map((index) => ({ ...task, title: `Task ${index}` }));
+  const launched = [];
+  const submit = async (_config, entry, options, snapshot, selection) => {
+    assert.equal(snapshot, routing);
+    assert.equal(options.detach, true);
+    assert.equal(options.worktree, true);
+    launched.push(selection.worker.id);
+    return { exitCode: 0, runId: `fixture-${entry.title}` };
+  };
+  const result = await runBatch(config, tasks, routing, { runsRoot, submit });
+  assert.deepEqual(launched, ['codex-sol', 'agy-neon']);
+  const summary = JSON.parse(await readFile(result.path, 'utf8'));
+  assert.deepEqual(summary.tasks.map(({ status }) => status), ['başlatıldı', 'başlatıldı', 'bekliyor']);
+  assert.match(summary.tasks[2].reason, /maxParallelRuns/);
+  const limited = await runBatch({ ...config, maxParallelRuns: 3 }, tasks, routing, { runsRoot, submit });
+  const limitedSummary = JSON.parse(await readFile(limited.path, 'utf8'));
+  assert.match(limitedSummary.tasks[2].reason, /maxParallelPerLane/);
+});

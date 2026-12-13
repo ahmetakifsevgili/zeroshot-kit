@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const gate = fileURLToPath(new URL('../bin/zs-test-gate.mjs', import.meta.url));
 
 function invoke(context, { config, packageJson, input = 'null' } = {}) {
-  const cwd = mkdtempSync(fileURLToPath(new URL('./.gate-test-', import.meta.url)));
+  const cwd = mkdtempSync(join(tmpdir(), 'zs-gate-test-'));
   context.after(() => rmSync(cwd, { recursive: true, force: true }));
   if (config) writeFileSync(join(cwd, 'zs-kit.json'), JSON.stringify(config));
   if (packageJson) writeFileSync(join(cwd, 'package.json'), JSON.stringify(packageJson));

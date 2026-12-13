@@ -1,11 +1,19 @@
 {
-  "zeroshotCmd": "D:/devhome/zeroshot-trial/node_modules/.bin/zeroshot.cmd",
-  "mingitDir": "D:/devhome/zeroshot-trial/mingit/cmd",
-  "zeroshotConfigDir": "D:/devhome/zeroshot-trial/config",
-  "zeroshotStateDir": "D:/devhome/zeroshot-trial/state",
+  "zeroshotCmd": "D:/devhome/zeroshot/node_modules/.bin/zeroshot.cmd",
+  "zeroshotConfigDir": "D:/devhome/zeroshot/config",
+  "zeroshotStateDir": "D:/devhome/zeroshot/state",
+  "extraPath": [
+    "D:/devhome/tools/mingit-2.56.1/cmd",
+    "D:/devhome/tools/pwsh-7.7.1",
+    "D:/devhome/tools/pi/node_modules/.bin"
+  ],
   "quotaCmd": "C:/Users/ahmet/AppData/Local/Programs/CodexBar/quota-live.cmd",
   "quotaTimeoutMs": 125000,
   "postmortem": false,
+  "workerPolicy": "subscription-first",
+  "reviewerPolicy": "subscription-only",
+  "maxParallelRuns": 2,
+  "maxParallelPerLane": 1,
   "lanes": [
     {
       "id": "agy-neon",
@@ -36,6 +44,30 @@
       "family": "anthropic",
       "quotaRow": "claude",
       "roles": ["reviewer"],
+      "priority": 90,
+      "thresholds": { "h5": 40, "weekly": 60 },
+      "enabled": true
+    },
+    {
+      "id": "or-deepseek-flash",
+      "harness": "pi",
+      "provider": "openrouter",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "family": "deepseek",
+      "billing": "payg",
+      "connections": { "openrouter": ["OPENROUTER_API_KEY"] },
+      "roles": ["worker"],
+      "enabled": false
+    },
+    {
+      "id": "or-glm-flash",
+      "harness": "pi",
+      "provider": "openrouter",
+      "model": "z-ai/glm-5.3-flash",
+      "family": "zhipu",
+      "billing": "payg",
+      "connections": { "openrouter": ["OPENROUTER_API_KEY"] },
+      "roles": ["worker"],
       "enabled": false
     }
   ]

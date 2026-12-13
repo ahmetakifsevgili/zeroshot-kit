@@ -68,6 +68,33 @@ test('chooseLanes prioritizes weekly reset within 24 hours with at least 10% rem
   }
 });
 
+test('Claude is a reviewer fallback and applies its own exclusive thresholds', () => {
+  const claude = codex.replace('codex:', 'claude:').replace('51%', '10%').replace('12-19', '12-14');
+  const googleFirst = google.replace('62%', '41%');
+  assert.equal(choices(`${googleFirst}\n${codex}\n${claude}`).acceptance.id, 'codex-sol');
+  const fallback = choices(`${googleFirst}\n${claude.replace('3%', '30%')}`, { h5: 25, weekly: 60 });
+  assert.equal(fallback.acceptance.id, 'claude-sonnet');
+  for (const row of [claude.replace('3%', '40%'), claude.replace('10%', '60%')]) {
+    assert.equal(choices(`${googleFirst}\n${row}`).blocked, true);
+  }
+  assert.equal(choices(claude).blocked, true);
+});
+
+test('payg policies require a ready connection and preserve subscription reviewer and family rules', () => {
+  const payg = { ...config.lanes.find(({ id }) => id === 'or-deepseek-flash'), enabled: true, roles: ['worker', 'reviewer'] };
+  const lanes = [...config.lanes.filter(({ billing }) => billing !== 'payg'), payg];
+  const readyPayg = new Set([payg.id]);
+  const input = { lanes, readyPayg, quota: parseQuota(`${google}\n${codex}`), now };
+  assert.equal(chooseLanes(input).worker.id, 'codex-sol');
+  const preferred = chooseLanes({ ...input, workerPolicy: 'payg-first' });
+  assert.equal(preferred.worker.id, payg.id);
+  assert.equal(preferred.acceptance.id, 'codex-sol');
+  assert.equal(chooseLanes({ ...input, quota: parseQuota('') }).blocked, true);
+  const reviewerOnly = lanes.map((lane) => lane.billing === 'payg' ? lane : { ...lane, roles: ['reviewer'] });
+  assert.equal(chooseLanes({ ...input, lanes: reviewerOnly }).worker.id, payg.id);
+  assert.match(chooseLanes({ ...input, readyPayg: new Set(), workerPolicy: 'payg-first' }).reason, /anahtar yok/);
+});
+
 test('patchSoftwareChange gates reviews and promotes rejection feedback into the next worker input', () => {
   const before = structuredClone(graph);
   const patched = patchSoftwareChange(graph, { gateCommand });
