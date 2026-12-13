@@ -2,6 +2,11 @@
   "name": "zeroshot-kit",
   "private": true,
   "type": "module",
+  "bin": {
+    "zs-run": "bin/zs-run.mjs",
+    "zs-batch": "bin/zs-batch.mjs",
+    "zs-clean": "bin/zs-clean.mjs"
+  },
   "engines": { "node": ">=24.14" },
   "scripts": { "test": "node --test --test-isolation=none \"test/*.test.mjs\"" }
 }

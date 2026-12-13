@@ -99,3 +99,35 @@ Hedef deponun kökünde isteğe bağlı bir `zs-kit.json` kullan:
 Varsayılan zaman aşımı 600 saniyedir. `zs-kit.json` bulunamazsa kapı `package.json` içindeki `scripts.test` için `npm test` çalıştırır. İki kaynak da komut sağlamazsa kapı `no test command configured` mesajıyla geçer. `decision.json` içindeki `testCommandSource` alanı, planlama sırasında `cli`, `zs-kit.json`, `package.json` veya `none` değerini kaydeder. Dosya tabanlı komutu kapı çalıştığı anda kendi çalışma alanından okur. Komut hedef deponun kabuğunda çalışır. Çıktının son bölümü, komut ve çıkış durumuyla birlikte en fazla 6000 karakter olarak kaydedilir. Windows `.cmd` sarmalayıcılarında komut satırı argümanları çift tırnak, yüzde işareti veya satır sonu içeremez.
 
 Kit testlerini `npm test` ile çalıştır. Alt süreç izinleri kısıtlıysa `node --test --test-isolation=none test/kit.test.mjs test/launch.test.mjs test/routing.test.mjs` süreç başlatmayan testleri çalıştırır.
+
+## Worktree temizliği (`zs-clean`)
+
+Zeroshot `--worktree` koşularında `state-worktrees\<runId>` çalışma ağaçlarını koşu bitince bırakır. `bin/zs-clean.mjs` her klasörü `runs/*/decision.json` ve `runs/*/run.jsonl` kayıtlarıyla eşleştirir; durum, teslim, yaş, gerçek yol sınırı (`fs.realpath`), kaynak depo (`git rev-parse --git-common-dir`), uzak izleme dalı `HEAD` teslimi ve commit'lenmemiş değişiklikleri salt okunur `git --no-optional-locks` çağrılarıyla kontrol eder.
+
+```powershell
+node bin/zs-clean.mjs
+node bin/zs-clean.mjs --log
+node bin/zs-clean.mjs --apply
+node bin/zs-clean.mjs --apply --older-than 7
+node bin/zs-clean.mjs --apply --force-dirty
+```
+
+Varsayılan mod **salt okunur listeleme** (`dry-run`) yapar; hiçbir klasör silinmez ve kayıt dosyası yazılmaz (`--log` verilirse dry-run raporu da kaydedilir). `--apply` verildiğinde silme işlemi yalnız `git -C <kaynak depo> worktree remove <yol>` (yalnız `--force-dirty` ile `--force`) ile yapılır; `git worktree prune` çağrılmaz ve yerel/uzak dallar silinmez. `--apply` veya `--log` koşuları `runs/clean-<UTC zaman damgası>.json` dosyasına kaydedilir.
+
+Silme kuralları (tümü birlikte sağlanmalı):
+- Worktree'nin `fs.realpath` ile çözülen gerçek yolu, `worktrees-dir` kökünün gerçek yolunun altında olmalı.
+- Koşu kit kayıtlarıyla eşleşmiş ve durumu `succeeded` olmalı. Aynı `runId` için birden çok kayıt varsa en yeni kayıt esas alınır; kayıtlardan biri bile `succeeded` değilse veya kayıtlar çelişiyorsa (`çelişkili koşu kaydı`) korunur. Çalışan (`running`), başarısız (`failed`) veya eşleşmeyen (`bilinmiyor`) koşular asla silinmez.
+- Çalışma ağacı geçerli bir bağlı git worktree olmalı ve `HEAD` ayrık (detached) olmamalı.
+- Teslim `push` veya `pull_request` ise `branch.<dal>.remote` geçerli bir uzak depo göstermeli (boş veya `.` ise korunur), `git ls-remote <remote> refs/heads/<dal>` ile alınan uzak SHA yerelde bulunmalı (yoksa `uzak commit yerelde yok` gerekçesiyle korunur, `git fetch` yapılmaz) ve `git merge-base --is-ancestor HEAD <uzakSHA>` doğrulanmalı.
+- Teslim `none` ise `--older-than <gün>` verilmiş ve yuvarlanmamış ham yaş ≥ gün olmalı. Teslim alanı eksikse `bilinmiyor` sayılır ve korunur.
+- Çalışma ağacında commit'lenmemiş değişiklik olmamalı (varsa `--force-dirty` olmadan silinmez).
+
+Örnek çıktı:
+
+```text
+Mod: dry-run | Klasör: D:\devhome\zeroshot\state-worktrees
+SİLİNECEK | run_01abc | durum=succeeded | teslim=push(itildi) | yaş=1.2g | temiz | başarılı, push HEAD uzak dalda doğrulandı
+KORUNDU   | run_02def | durum=succeeded | teslim=none | yaş=2g | temiz | teslim none (--older-than verilmedi)
+KORUNDU   | run_03ghi | durum=failed | teslim=push(itildi) | yaş=5g | temiz | koşu başarısız
+Toplam: 3, Silinebilir: 1, Korunan: 2
+```
