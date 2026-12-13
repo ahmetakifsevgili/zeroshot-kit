@@ -23,10 +23,7 @@
       "model": "gemini-4-neon-medium",
       "family": "google",
       "quotaRow": "antigravity",
-      "roles": [
-        "worker",
-        "reviewer"
-      ],
+      "roles": ["worker", "reviewer"],
       "tier": 2,
       "enabled": true
     },
@@ -38,27 +35,21 @@
       "effort": "medium",
       "family": "openai",
       "quotaRow": "codex",
-      "roles": [
-        "worker",
-        "reviewer"
-      ],
+      "roles": ["worker", "reviewer"],
       "tier": 2,
       "enabled": true
     },
     {
       "id": "agy-claude-sonnet",
+      "priority": 1,
       "harness": "antigravity",
       "provider": "google",
       "model": "claude-sonnet-5-5-low",
       "family": "anthropic",
       "quotaRow": "antigravity-claude",
-      "roles": [
-        "reviewer",
-        "worker"
-      ],
+      "roles": ["reviewer", "worker"],
       "tier": 2,
-      "enabled": true,
-      "priority": 1
+      "enabled": true
     },
     {
       "id": "agy-claude-opus",
@@ -67,10 +58,7 @@
       "model": "claude-opus-5-5-high",
       "family": "anthropic",
       "quotaRow": "antigravity-claude",
-      "roles": [
-        "reviewer",
-        "worker"
-      ],
+      "roles": ["reviewer", "worker"],
       "tier": 3,
       "strong": true,
       "enabled": true
@@ -82,15 +70,10 @@
       "model": "claude-sonnet-5-5",
       "family": "anthropic",
       "quotaRow": "claude",
-      "roles": [
-        "reviewer"
-      ],
+      "roles": ["reviewer"],
       "tier": 2,
-      "priority": 1,
-      "thresholds": {
-        "h5": 40,
-        "weekly": 60
-      },
+      "priority": 90,
+      "thresholds": { "h5": 40, "weekly": 60 },
       "enabled": true
     },
     {
@@ -101,10 +84,7 @@
       "effort": "medium",
       "family": "openai",
       "quotaRow": "codex",
-      "roles": [
-        "worker",
-        "reviewer"
-      ],
+      "roles": ["worker", "reviewer"],
       "tier": 1,
       "enabled": true
     },
@@ -115,10 +95,7 @@
       "model": "gemini-4-hydrogen-low",
       "family": "google",
       "quotaRow": "antigravity",
-      "roles": [
-        "worker",
-        "reviewer"
-      ],
+      "roles": ["worker", "reviewer"],
       "tier": 1,
       "enabled": true
     },
@@ -129,15 +106,9 @@
       "model": "claude-haiku-5-5",
       "family": "anthropic",
       "quotaRow": "claude",
-      "roles": [
-        "worker",
-        "reviewer"
-      ],
+      "roles": ["worker", "reviewer"],
       "tier": 1,
-      "thresholds": {
-        "h5": 70,
-        "weekly": 60
-      },
+      "thresholds": { "h5": 70, "weekly": 60 },
       "enabled": true
     },
     {
@@ -147,14 +118,8 @@
       "model": "deepseek/deepseek-v4.1-flash",
       "family": "deepseek",
       "billing": "payg",
-      "connections": {
-        "openrouter": [
-          "OPENROUTER_API_KEY"
-        ]
-      },
-      "roles": [
-        "worker"
-      ],
+      "connections": { "openrouter": ["OPENROUTER_API_KEY"] },
+      "roles": ["worker"],
       "enabled": false
     },
     {
@@ -164,14 +129,8 @@
       "model": "z-ai/glm-5.3-flash",
       "family": "zhipu",
       "billing": "payg",
-      "connections": {
-        "openrouter": [
-          "OPENROUTER_API_KEY"
-        ]
-      },
-      "roles": [
-        "worker"
-      ],
+      "connections": { "openrouter": ["OPENROUTER_API_KEY"] },
+      "roles": ["worker"],
       "enabled": false
     }
   ]
