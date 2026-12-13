@@ -7,24 +7,24 @@ Zeroshot 17.8.0’ın `software-change` akışında yazar ve inceleyicileri canl
 Windows’ta Node.js 24.14, yerel Zeroshot 17.8.0 ve CodexBar `quota-live.cmd` gerekir. Varsayılan komut `D:/devhome/zeroshot/node_modules/.bin/zeroshot.cmd`, yapılandırma `D:/devhome/zeroshot/config`, durum dizini `D:/devhome/zeroshot/state`. `zs-kit.config.json` içindeki `extraPath` dizisi MinGit 2.56.1, PowerShell 7.7.1 ve Pi 1.10.0 komut dizinlerini bu sırayla Zeroshot alt sürecinin `PATH` başına ekler. Göreli yollar config dosyasına göre çözülür. Kit için Node paketi kurulumu gerekmez.
 
 ```powershell
-node bin/zs-run.mjs --cwd D:\devhome\zeroshot-trial\sandbox --input fixtures\input.json --title 'Slugify' --dry-run
+node bin/zs-run.mjs --cwd D:\devhome\zeroshot\sandbox --input fixtures\input.json --title 'Slugify' --risk small --dry-run
 ```
 
 `--dry-run` planı oluşturur ve `runs/<UTC zaman damgası>/` altına `graph.json`, `runtime.json` ve `decision.json` yazar. Varsayılan kota kaynağı `quota-live` komutudur. Yalnız kuru koşuda, bu komutun biçimindeki test verisi `--quota-file <dosya>` ile okunabilir. `--config <dosya>` başka bir yapılandırma seçer. Ön plan koşusu NDJSON akışını `run.jsonl` dosyasına yazar ve terminal sonucu ile bildirilen `tokenUsage` verisini karar dosyasına ekler. Yazar veya farklı aileden inceleyici seçilemezse çıkış kodu `3` olur. `postmortem` config üzerinden açılabilir.
 
 ## Risk ve kota seçimi
 
-`--risk small|normal|critical` görev riskini belirler. Varsayılan `normal` değeridir. Hedefleri `--targets src/main.mjs --targets src/session.mjs` veya virgülle ayrılmış bir liste olarak ver. Dört veya daha fazla hedef ya da yol içinde `auth`, `payment`, `migration`, `schema`, `permissions`, `security`, `session` veya `billing` eşleşmesi riski her durumda `critical` yapar. Batch görevleri aynı alanları `risk` ve `targets` (dizi) olarak kabul eder. Hesaplanan sınıf karar dosyasında `risk` alanına yazılır.
+`--risk small|normal|critical` görev riskini belirler. Basit işler için `small` önerilir. Bayrak verilmezse `normal` kullanılır. Hedefleri `--targets src/main.mjs --targets src/session.mjs` veya virgülle ayrılmış bir liste olarak ver. Dört veya daha fazla hedef ya da yol içinde `auth`, `payment`, `migration`, `schema`, `permissions`, `security`, `session` veya `billing` eşleşmesi riski her durumda `critical` yapar. Batch görevleri aynı alanları `risk` ve `targets` (dizi) olarak kabul eder. Hesaplanan sınıf karar dosyasında `risk` alanına yazılır.
 
-Abonelik şeritleri yalnızca `quota-live` satırı `OK` olduğunda aday olur. Genel kullanım sınırları 5 saat için %80 ve haftalık %95’tir. Config veya şerit başına `thresholds` ile değiştirilebilir. 120 saniyeden eski veya geleceğe ait ölçümler ve kapanmış pencereler elenir. Bir kota engeli için yeterli sıfırlama bilgisi varsa `next`, farklı ailelerden bir yazar ve inceleyicinin yeniden birlikte seçilebileceği tahmini en erken UTC zamanıdır. CLI bu zamanı da gösterir.
+Abonelik şeritleri yalnızca `quota-live` satırı `OK` olduğunda aday olur. Genel kullanım sınırları 5 saat için %80 ve haftalık %95’tir. Config veya şerit başına `thresholds` ile değiştirilebilir. Gönderim öncesinde ölçüm 120 saniyeyi aşmışsa en fazla bir kez yenilenir ve seçim tekrarlanır. Bayat veya geleceğe ait ölçümler ve kapanmış pencereler elenir. Gerekli CLI (`codex`, `agy`, `claude` veya `pi`) `PATH` ve `extraPath` içinde bulunamazsa gerekçe `cli-yok` olur. Bir kota engeli için yeterli sıfırlama bilgisi varsa `next`, farklı ailelerden bir yazar ve inceleyicinin yeniden birlikte seçilebileceği tahmini en erken UTC zamanıdır.
 
-Kritik görevlerde yüksek `tier` önceliklidir ve varsayılan tier 1’dir. `strong: true` abonelik şeridinin 5 saatlik kullanımı en fazla %50, haftalık kullanımı en fazla %70 olabilir. Aksi durumda gerekçe `strong-reserve` olur. Yazarın ödeme tercihi, uygun şeritler arasındaki seçime uygulanır. Her rol içinde sıralama kritik görevlerde tier ile başlar, ardından küçük `priority`, kalibre edilmiş başarı oranı, gözlenen maliyet, 24 saat içinde haftalık sıfırlama (kullanım en fazla %90 ise), kullanım baskısı ve config sırası gelir.
+`small`, `normal` ve `critical` sırasıyla `tier: 1`, `tier: 2` ve `tier: 3` hedefler. Uygun aday bulunamazsa önce en yakın üst, sonra en yakın alt katman denenir. `strong: true` abonelik şeridinin 5 saatlik kullanımı en fazla %50, haftalık kullanımı en fazla %70 olabilir. Aksi durumda gerekçe `strong-reserve` olur. Yazarın ödeme tercihi uygun şeritler arasındaki seçime uygulanır. Katman içinde sıralama küçük `priority`, kalibre edilmiş başarı oranı, gözlenen maliyet, 24 saat içindeki en erken haftalık sıfırlama (kullanım en fazla %90 ise), kullanım baskısı ve config sırasını izler.
 
 `agy-claude-sonnet` ve `agy-claude-opus` yazar veya inceleyici olabilir. İkisi de `antigravity-claude` kota satırını ve `anthropic` ailesini kullanır. Claude Code üzerindeki `claude-sonnet`, ayrı `claude` satırından seçilen yedek inceleyicidir. Sırası `90`, sınırları 5 saat için %40 ve haftalık %60’tır. Aile kontrolü üç Claude şeridini birbiriyle eşleştirmez.
 
 Ön plan koşusundan önce ve sonra kota okunur. Aynı pencerenin geçerli kaldığı ve kullanımın düşmediği ölçümlerde `quotaDelta.worker` ve `quotaDelta.reviewer` alanları `five` ve `week` değişimlerini yüzde puan olarak saklar. Geçersiz pencerenin farkı `null` olur. Değerler sağlayıcının paylaşılan kullanımını ölçer. Yazar ve inceleyici aynı kota satırındaysa rol farkları atlanır. Ayrık ve batch koşularında `quotaDelta` kaydedilmez.
 
-Kit her şerit, rol ve risk için son 40 terminal kararı kullanır. Başarı, `succeeded` sonucunun akışta gözlenen tek bir yazar çalıştırmasıyla alınmasıdır. Her iki seçili rol için bu koşu sonucu kullanılır. Başarısız terminal sonuçlar negatif sayılır. Yazar turu kanıtı bulunmayan başarılı eski kayıtlar başarı oranına girmez. En az beş değerlendirilebilir sonuçta başarı %60’ın altındaysa gerekçe `low-acceptance` olur. Her iki kota penceresi için en az üç geçerli fark ölçüldüğünde medyan hesaplanır. Medyanın 1,5 katı, ilgili pencerenin kalan 80 veya 95 puanlık payını aşarsa gerekçe `reserve` olur. Başarı ve gözlenen maliyet, ilgili ölçüme bütün rol adayları sahipse sıralamada kullanılır.
+Kit her şerit, rol ve risk için son 40 terminal kararı kullanır. Yazar çalışması ve inceleme kararı gözlem kanıtıyla ilgili role sayılır. En az beş değerlendirilebilir sonuçta başarı %60’ın altındaysa gerekçe `low-acceptance` olur ve 24 saat sonra şerit yeniden aday olabilir. Her iki kota penceresi için en az üç geçerli fark ölçüldüğünde medyan hesaplanır. Medyanın 1,5 katı, ilgili pencerenin kalan 80 veya 95 puanlık payını aşarsa gerekçe `reserve` olur.
 
 ### Team-runtime taşıma tablosu
 
@@ -64,7 +64,9 @@ node bin/zs-run.mjs --cwd D:\repos\app --input fixtures\input.json --worktree --
 
 `--delivery` varsayılan olarak `none` kullanır. `push` dalı gönderir, `pull_request` ayrıca PR açar. Yerel teslim bağlı ve commit’li bir dal, temiz checkout ve erişilebilir uzak depo gerektirir. `--worktree` yeni bir dal ve ayrı çalışma ağacı açar. `--worktree-base local` yerel HEAD’i, `remote` dalın upstream’ini temel alır. Worktree yalnız commit’li dosyaları içerir. `--no-pr-feedback` PR yorumlarının otomatik onarım döngüsüne alınmasını kapatır. Test kapısı her modda yazar ile incelemeler arasında çalışır. [Zeroshot Git teslimi belgeleri](https://raw.githubusercontent.com/the-open-engine/zeroshot/main/docs/guides/forge-delivery.md)
 
-`decision.json` teslim modunu, ön plan koşusunda bildirildiyse dal ve PR bağlantısını, `--detach` ile gönderim makbuzundan alınan `runId` değerini içerir. `--detach` için `--worktree` gerekir. Ayrık koşuyu `zeroshot status RUN_ID` ile kontrol edebilirsin.
+`decision.json` teslim modunu, ön plan koşusunda bildirildiyse dal ve PR bağlantısını ve gönderim makbuzundaki `runId` değerini içerir. Windows’ta `controller` varsayılanı `contained` değeridir. `zs-kit.config.json` üzerinden `detached` seçilebilir. `--detach` Windows’ta `detached` denetleyici kullanır ve `--worktree` gerektirir. Ayrık koşuyu `zeroshot status RUN_ID` ile kontrol edebilirsin.
+
+Kit gönderimden önce `decision.json` içine `submissionKey` kaydeder. Makbuz kaybolursa `node bin/zs-run.mjs --resume-dir runs/<koşu-dizini>` özgün istek ve anahtarla yeniden dener. Özgün şeritler uygun değilse tekrar bekler ve `3` döner. İlk koşuda farklı config kullandıysan aynı Zeroshot config ve state dizinlerini gösteren `--config` seçeneğini de ver. Girdi dosyasının içeriği korunmalıdır. Tamamlanmış koşuların ve makbuzu kaydedilmiş ayrık koşuların sonucu kayıt üzerinden okunur.
 
 ```json
 [
@@ -73,7 +75,15 @@ node bin/zs-run.mjs --cwd D:\repos\app --input fixtures\input.json --worktree --
 ]
 ```
 
-`node bin/zs-batch.mjs --tasks tasks.json` her görev için ayrı worktree kullanır. Göreli `cwd` ve `input` yolları görev dosyasının klasöründen çözülür. Bir batch tek kota ölçümü kullanır ve varsayılan olarak toplam iki, yazar şeridi başına bir koşu ayırır. `maxParallelRuns` ve `maxParallelPerLane` sınırları o batch için geçerlidir. Dolu yazar şeridinden sonra sıradaki uygun şerit denenir. Fazla görevler `runs/batch-<UTC zaman damgası>/batch.json` içinde `bekliyor` olarak kalır. Başlatılanları izledikten sonra bekleyen görevleri yeni bir görev dosyasıyla gönder.
+`node bin/zs-batch.mjs --tasks tasks.json` her görev için ayrı worktree kullanır. Göreli `cwd` ve `input` yolları görev dosyasının klasöründen çözülür. Batch güncel kaldığı sürece kota ölçümünü paylaşır ve varsayılan olarak toplam iki, yazar şeridi başına bir koşu ayırır. `maxParallelRuns` ve `maxParallelPerLane` sınırları o batch için geçerlidir. Kesin gönderim öncesi hata slotu serbest bırakır. Kabulü belirsiz gönderim slotu tutar. Dolu yazar şeridinden sonra sıradaki uygun şerit denenir. `batch.json` her görevin durumunu ve başlatılan, bekleyen, hatalı görev sayılarını içerir.
+
+| Kod | Sonuç |
+| --- | --- |
+| `0` | Ön plan koşusu `succeeded` sonucuna ulaştı, ayrık koşunun kabul makbuzu alındı, kuru koşu planı hazırlandı veya batch en az bir koşuyu hatasız gönderdi ve gönderim hatası olmadı. |
+| `1` | Koşu `failed` sonucuyla bitti veya başlatma/gönderim hatası oluştu. Batch’te hatalı veya kabulü belirsiz gönderim var ya da gönderilecek görev yok. |
+| `2` | Hedef test/setup yapılandırması geçersiz, test komutu eksik ve atlamaya izin verilmemiş, worktree test giriş dosyaları kirli veya yeniden gönderim ayarları geçersiz. |
+| `3` | Uygun şerit çifti yok veya batch hiç koşu başlatamadı ve görevler kota ya da kapasite nedeniyle bekliyor. |
+| `5` | Ön plan koşusu askıya alındı, gözlemden ayrıldı veya terminal sonucu doğrulanamadı. |
 
 Koşuları görüntülemek için yukarıdaki config ve state ortam değişkenleriyle `& 'D:/devhome/zeroshot/node_modules/.bin/zeroshot.cmd' ui` çalıştır. [Zeroshot izleme belgeleri](https://raw.githubusercontent.com/the-open-engine/zeroshot/main/docs/guides/observe-and-control.md)
 
@@ -85,24 +95,33 @@ Tekil koşuya test komutunu doğrudan verebilirsin. Kapı bu komutu çalışma a
 node bin/zs-run.mjs --cwd D:\repos\app --input fixtures\input.json --test-command 'npm --prefix web test' --test-timeout 120
 ```
 
-Toplu koşuda aynı ayarlar görev öğesinde `"testCommand": "npm --prefix web test"` ve `"testTimeout": 120` olarak verilir. Dışarıdan komut verildiğinde kapı `zs-kit.json` ve `package.json` dosyalarını okumaz. `--test-timeout` ve `testTimeout` isteğe bağlıdır ve komutla birlikte kullanılır.
+Toplu koşuda aynı ayarlar görev öğesinde `"testCommand": "npm --prefix web test"` ve `"testTimeout": 120` olarak verilir. `--test-timeout` ve `testTimeout` isteğe bağlıdır ve komutla birlikte kullanılır. Komut bulunmuyorsa koşu gönderilmez. Testsiz koşuya açıkça izin vermek için `--allow-no-tests` veya batch öğesinde `"allowNoTests": true` kullanılır. Varsayılan olarak test dosyaları sabitlenir.
+
+| Bayrak | Etki |
+| --- | --- |
+| `--allow-test-edits` | Test dosyalarının yazım sırasında değişmesine izin verir. |
 
 Hedef deponun kökünde isteğe bağlı bir `zs-kit.json` kullan:
 
 ```json
 {
   "testCommand": "npm test",
-  "timeoutSec": 120
+  "timeoutSec": 120,
+  "testEnv": ["CI"],
+  "setupCommand": "node scripts/setup.mjs",
+  "linkDirs": ["node_modules"]
 }
 ```
 
-Varsayılan zaman aşımı 600 saniyedir. `zs-kit.json` bulunamazsa kapı `package.json` içindeki `scripts.test` için `npm test` çalıştırır. İki kaynak da komut sağlamazsa kapı `no test command configured` mesajıyla geçer. `decision.json` içindeki `testCommandSource` alanı, planlama sırasında `cli`, `zs-kit.json`, `package.json` veya `none` değerini kaydeder. Dosya tabanlı komutu kapı çalıştığı anda kendi çalışma alanından okur. Komut hedef deponun kabuğunda çalışır. Çıktının son bölümü, komut ve çıkış durumuyla birlikte en fazla 6000 karakter olarak kaydedilir. Windows `.cmd` sarmalayıcılarında komut satırı argümanları çift tırnak, yüzde işareti veya satır sonu içeremez.
+Varsayılan test zaman aşımı 600 saniyedir. Komut yazar başlamadan önce CLI, `zs-kit.json`, ardından `package.json` içindeki `scripts.test` sırasıyla belirlenir. Son seçenek `npm test` komutunu kullanır. `decision.json` komutu `testCommand` alanına ve kaynağını `testCommandSource` alanına yazar. Test kapısı sabitlenmiş komutu çalıştırır ve test giriş noktası değişirse koşuyu reddeder. `--worktree`, kaynak checkout’ta commit edilmemiş `zs-kit.json` veya `package.json` değişikliği varsa reddedilir.
+
+`testEnv`, test ve hazırlık süreçlerine temel ortam değişkenleriyle birlikte aktarılacak değişken adlarını belirtir. `setupCommand` veya `linkDirs` verildiğinde hazırlık yazardan önce çalışır. `linkDirs` kaynak checkout içindeki göreli dizinleri worktree’ye bağlar. Hazırlık komutunun zaman aşımı `setupTimeoutSec` ile ayarlanır ve varsayılanı 900 saniyedir. Windows `.cmd` sarmalayıcılarında komut satırı argümanları çift tırnak, yüzde işareti veya satır sonu içeremez.
 
 Kit testlerini `npm test` ile çalıştır. Alt süreç izinleri kısıtlıysa `node --test --test-isolation=none test/kit.test.mjs test/launch.test.mjs test/routing.test.mjs` süreç başlatmayan testleri çalıştırır.
 
 ## Worktree temizliği (`zs-clean`)
 
-Zeroshot `--worktree` koşularında `state-worktrees\<runId>` çalışma ağaçlarını koşu bitince bırakır. `bin/zs-clean.mjs` her klasörü `runs/*/decision.json` ve `runs/*/run.jsonl` kayıtlarıyla eşleştirir; durum, teslim, yaş, gerçek yol sınırı (`fs.realpath`), kaynak depo (`git rev-parse --git-common-dir`), uzak izleme dalı `HEAD` teslimi ve commit'lenmemiş değişiklikleri salt okunur `git --no-optional-locks` çağrılarıyla kontrol eder.
+Zeroshot `--worktree` koşularında `state-worktrees\<runId>` çalışma ağaçlarını koşu bitince bırakır. `bin/zs-clean.mjs` her klasörü `runs/*/decision.json` ve `runs/*/run.jsonl` kayıtlarıyla eşleştirir. Terminal kaydı eksik olan ayrık koşunun durumunu salt okunur `zeroshot status <runId>` komutuyla öğrenir. Ardından teslim, yaş, gerçek yol sınırı, kaynak depo, uzak dal teslimi ve commit edilmemiş değişiklikler için mevcut temizlik kontrolleri uygulanır.
 
 ```powershell
 node bin/zs-clean.mjs
@@ -131,7 +150,3 @@ KORUNDU   | run_02def | durum=succeeded | teslim=none | yaş=2g | temiz | teslim
 KORUNDU   | run_03ghi | durum=failed | teslim=push(itildi) | yaş=5g | temiz | koşu başarısız
 Toplam: 3, Silinebilir: 1, Korunan: 2
 ```
-
-## Ucuz şeritler (`zs-kit.cheap.json`)
-Basit işler için: `codex-luna` (gpt-6-luna medium), `agy-hydrogen` (gemini-4-hydrogen-low), `claude-haiku` (claude-haiku-5-5, claude satırı 5s<70 / hafta<60). Kullanım: `node bin/zs-run.mjs --config zs-kit.cheap.json ...`.
-2026-12-13 canlı deneme: yazar agy-hydrogen, inceleyici codex-luna; 196 sn, succeeded, testler geçti; kota farkı antigravity 5s +0,87, codex 0.

@@ -1,70 +1,11 @@
-import { spawn } from 'node:child_process';
-import { parseTestGateArgs, resolveTestCommand, testTimeoutMs, validateTestCommand } from '../lib/test-gate.mjs';
-
-const maxDiagnostic = 6000;
-const windows = process.platform === 'win32';
-
-function tail(text, limit) {
-  if (limit <= 0) return '';
-  const part = text.slice(-limit);
-  return /^[\uDC00-\uDFFF]/.test(part) ? part.slice(1) : part;
-}
-
-function terminate(child) {
-  if (!child.pid) return;
-  if (windows) {
-    const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], {
-      stdio: 'ignore', windowsHide: true,
-    });
-    killer.once('error', () => child.kill());
-    killer.once('exit', (code) => { if (code !== 0) child.kill(); });
-    killer.unref();
-  } else {
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch (error) {
-      if (error.code !== 'ESRCH') process.stderr.write(`${error.message}\n`);
-    }
-  }
-}
-
-function runTest(command, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, [], {
-      shell: true, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    let timedOut = false;
-    let cleanupTimer;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      cleanupTimer = setTimeout(() => {
-        child.kill('SIGKILL');
-        child.stdout.destroy();
-        child.stderr.destroy();
-        child.unref();
-        resolve({ code: child.exitCode, signal: child.signalCode, timedOut, output });
-      }, 2000);
-      terminate(child);
-    }, timeoutMs);
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.setEncoding('utf8').on('data', (chunk) => { output = tail(output + chunk, maxDiagnostic); });
-    }
-    child.once('error', (error) => {
-      clearTimeout(timeout);
-      clearTimeout(cleanupTimer);
-      reject(error);
-    });
-    child.once('close', (code, signal) => {
-      clearTimeout(timeout);
-      clearTimeout(cleanupTimer);
-      resolve({ code, signal, timedOut, output });
-    });
-  });
-}
+import { redactDiagnostic } from '../lib/connections.mjs';
+import {
+  changedTestBaselineFiles, changedTestFiles, maxDiagnostic, parseTestGateArgs, runShell, tail, testEntryDigest, testEnvironment, testTimeoutMs,
+} from '../lib/test-gate.mjs';
 
 function send(verdict, message) {
-  process.stdout.write(`${JSON.stringify({ output: null, signals: { verdict }, diagnostic: { message } })}\n`);
+  const safe = redactDiagnostic(message);
+  process.stdout.write(`${JSON.stringify({ output: null, signals: { verdict }, diagnostic: { message: safe } })}\n`);
 }
 
 let command;
@@ -78,25 +19,43 @@ try {
     throw new Error('Verifier input must be one JSON value');
   }
 
-  const test = parseTestGateArgs(process.argv.slice(2)) ?? await resolveTestCommand('.');
+  // The command is pinned in argv before the author runs; repository files are never re-read for it.
+  const test = parseTestGateArgs(process.argv.slice(2));
+  if (!test) throw new Error('test command was not pinned before the author ran');
   ({ command } = test);
-  if (test.source === 'zs-kit.json') validateTestCommand(command, 'zs-kit.json testCommand');
 
-  if (!command) {
-    send('accepted', 'no test command configured');
+  const changed = !test.allowTestEdits
+    ? test.testBaseline ? await changedTestBaselineFiles('.', test.testBaseline)
+      : Object.keys(test.testFiles).length ? await changedTestFiles('.', test.testFiles) : []
+    : [];
+
+  if (test.entryDigest && await testEntryDigest('.') !== test.entryDigest) {
+    send('rejected', '[tests] test giriş noktası değişti (zs-kit.json veya package.json scripts.test başlangıçtan farklı); değişikliği geri al.');
+  } else if (changed.length > 0) {
+    send('rejected', `[tests] mevcut test satırları değişti veya silindi: ${changed.join(', ')}. Mevcut testleri değiştirme/silme; yeni testleri dosyanın sonuna ya da yeni bir test dosyasına ekle.`);
+  } else if (!command) {
+    if (test.allowNoTests) {
+      send('accepted', 'no test command configured (--allow-no-tests)');
+    } else {
+      process.stderr.write('[tests] no test command configured; pass --allow-no-tests to accept a run without tests\n');
+      process.exitCode = 1;
+    }
   } else {
-    const { timeoutSec, source } = test;
-    const timeoutMs = testTimeoutMs(timeoutSec, source === 'cli' ? '--timeout' : 'zs-kit.json timeoutSec');
-    const { code, signal, timedOut, output } = await runTest(command, timeoutMs);
+    const { timeoutSec } = test;
+    const timeoutMs = testTimeoutMs(timeoutSec, '--timeout');
+    const { code, signal, timedOut, output } = await runShell(command, timeoutMs, {
+      env: testEnvironment(process.env, test.testEnv),
+      redact: (text) => redactDiagnostic(text, process.env),
+    });
     const status = `exit code: ${code ?? 'unavailable'}${signal ? ` (${signal})` : ''}${timedOut ? `, timed out after ${timeoutSec}s` : ''}`;
-    const header = `[tests] ${tail(command, 1500)} | ${status}`;
+    const header = `[tests] ${tail(redactDiagnostic(command), 1500)} | ${status}`;
     const message = output ? `${header}\n${tail(output, maxDiagnostic - header.length - 1)}` : header;
     send(!timedOut && code === 0 ? 'accepted' : 'rejected', message);
   }
 } catch (error) {
-  const context = typeof command === 'string' ? ` ${tail(command, 1500)} | exit code: unavailable |` : '';
+  const context = typeof command === 'string' ? ` ${tail(redactDiagnostic(command), 1500)} | exit code: unavailable |` : '';
   const prefix = `[tests]${context} `;
-  const message = `${prefix}${tail(error.message, maxDiagnostic - prefix.length)}`;
+  const message = `${prefix}${tail(redactDiagnostic(error.message), maxDiagnostic - prefix.length)}`;
   process.stderr.write(`${message}\n`);
   send('rejected', message);
 }

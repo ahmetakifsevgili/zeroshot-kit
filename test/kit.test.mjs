@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { patchSoftwareChange, testGateBinding } from '../lib/graph.mjs';
+import { patchSoftwareChange, setupBinding, testGateBinding } from '../lib/graph.mjs';
 import { parseQuota } from '../lib/quota.mjs';
 import { chooseLanes } from '../lib/route.mjs';
 import { buildRuntime } from '../lib/runtime.mjs';
+import { matchesTestGlob, parseTestGateArgs, testEnvironment, testGateArgs, testGlobList } from '../lib/test-gate.mjs';
 
 const graph = JSON.parse(readFileSync(new URL('../fixtures/software-change.none.graph.json', import.meta.url)));
 const schema = JSON.parse(readFileSync(new URL('../docs-ref/graph.schema.json', import.meta.url)));
@@ -14,7 +15,7 @@ const gateCommand = ['node', resolve('bin/zs-test-gate.mjs')];
 const codex = 'codex: 5h=3% | weekly=51% | reset=00:14 | status=OK | wreset=2026-12-19 19:47 | wleft=5d23h';
 const google = 'antigravity: 5h=20.5% | weekly=62% | reset=09:21 | status=OK | wreset=2026-12-19 18:00 | wleft=5d21h10m';
 const now = new Date(2026, 11, 13, 20, 0);
-const choices = (rows, thresholds) => chooseLanes({ lanes: config.lanes, quota: parseQuota(rows), now, thresholds });
+const choices = (rows, thresholds, lanes = config.lanes) => chooseLanes({ lanes, quota: parseQuota(rows), now, thresholds });
 
 test('parseQuota reads CRLF, decimals and weekly reset duration by provider', () => {
   const quota = parseQuota(`\uFEFF${codex}\r\n${google}`);
@@ -71,11 +72,12 @@ test('chooseLanes prioritizes weekly reset within 24 hours with at least 10% rem
 test('Claude is a reviewer fallback and applies its own exclusive thresholds', () => {
   const claude = codex.replace('codex:', 'claude:').replace('51%', '10%').replace('12-19', '12-14');
   const googleFirst = google.replace('62%', '41%');
+  const lanes = config.lanes.filter(({ id }) => id !== 'claude-haiku');
   assert.equal(choices(`${googleFirst}\n${codex}\n${claude}`).acceptance.id, 'codex-sol');
   const fallback = choices(`${googleFirst}\n${claude.replace('3%', '30%')}`, { h5: 25, weekly: 60 });
   assert.equal(fallback.acceptance.id, 'claude-sonnet');
   for (const row of [claude.replace('3%', '40%'), claude.replace('10%', '60%')]) {
-    assert.equal(choices(`${googleFirst}\n${row}`).blocked, true);
+    assert.equal(choices(`${googleFirst}\n${row}`, undefined, lanes).blocked, true);
   }
   assert.equal(choices(claude).blocked, true);
 });
@@ -166,4 +168,121 @@ test('testGateBinding accepts literal command and timeout pairs and rejects inva
   assert.throws(() => testGateBinding([...gateCommand, '--timeout', '1']), /requires --command/);
   assert.throws(() => testGateBinding([...gateCommand, '--command', ' ']), /nonempty command/);
   assert.throws(() => testGateBinding([...gateCommand, '--command', 'npm test', '--timeout', '0']), /milliseconds/);
+});
+
+test('testGateBinding accepts pinned source, digest, env names and --allow-no-tests and rejects inconsistent pins', () => {
+  const digest = 'a'.repeat(64);
+  const pinned = [...gateCommand, '--command', 'npm test', '--timeout', '5', '--source', 'package.json',
+    '--entry-digest', digest, '--test-env', 'FOO,BAR_1'];
+  assert.equal(testGateBinding(pinned).command.length, pinned.length);
+  assert.equal(testGateBinding([...gateCommand, '--allow-no-tests']).command.at(-1), '--allow-no-tests');
+  assert.equal(testGateBinding([...gateCommand, '--source', 'none', '--entry-digest', digest]).kind, 'script');
+  assert.throws(() => testGateBinding([...gateCommand, '--allow-no-tests', '--allow-no-tests']), /Duplicate/);
+  assert.throws(() => testGateBinding([...gateCommand, '--command', 'npm test', '--source', 'none']), /mutually exclusive/);
+  assert.throws(() => testGateBinding([...gateCommand, '--source', 'zs-kit.json']), /mutually exclusive/);
+  assert.throws(() => testGateBinding([...gateCommand, '--source', 'bogus']), /Unknown test command source/);
+  assert.throws(() => testGateBinding([...gateCommand, '--entry-digest', 'abc']), /sha256/);
+  assert.throws(() => testGateBinding([...gateCommand, '--test-env', 'BAD NAME']), /environment variable names/);
+});
+
+test('testGateArgs pins plan fields and the allow-no-tests flag in argv', () => {
+  const digest = 'b'.repeat(64);
+  const plan = { command: 'npm test', timeoutSec: 30, source: 'zs-kit.json', entryDigest: digest, testEnv: ['TOKEN_A'] };
+  assert.deepEqual(testGateArgs({ testPlan: plan }), [
+    '--command', 'npm test', '--timeout', '30', '--source', 'zs-kit.json', '--entry-digest', digest, '--test-env', 'TOKEN_A',
+  ]);
+  assert.deepEqual(testGateArgs({ testPlan: { source: 'none', entryDigest: digest, testEnv: [] }, allowNoTests: true }), [
+    '--source', 'none', '--entry-digest', digest, '--allow-no-tests',
+  ]);
+  assert.deepEqual(testGateArgs({}), []);
+  assert.deepEqual(testGateArgs({ testCommand: 'npm test', testTimeout: 3 }), ['--command', 'npm test', '--timeout', '3']);
+});
+
+test('patchSoftwareChange can run a setup script node before the author and stop with setup_failed', () => {
+  const setupCommand = ['node', resolve('bin/zs-setup.mjs'), '--command', 'npm ci'];
+  const patched = patchSoftwareChange(graph, { gateCommand, setupCommand });
+  const [setup, setupResult] = patched.root.children;
+  assert.equal(setup.name, 'setup');
+  assert.equal(setup.kind, 'verifier');
+  assert.deepEqual(setup.writeBindings, []);
+  assert.equal(setupResult.kind, 'choice');
+  assert.deepEqual(setupResult.branches.map(({ node }) => [node.kind, node.reason]), [['fail', 'setup_failed'], ['fail', 'setup_failed']]);
+  assert.deepEqual(setupResult.branches[1].when.labels, ['rejected']);
+  assert.equal(setupResult.otherwise.name, 'run_change');
+  assert.deepEqual(setupResult.otherwise.children.map(({ name }) => name), ['change_loop', 'change_attempts_exhausted']);
+  assert.equal(patchSoftwareChange(graph, { gateCommand }).root.children[0].name, 'change_loop');
+  assert.deepEqual(setupBinding(setupCommand), { kind: 'script', command: setupCommand });
+  assert.throws(() => setupBinding(['node', 'relative.mjs']), /absolute setup path/);
+  assert.throws(() => patchSoftwareChange(graph, { gateCommand, setupCommand: ['node', resolve('bin/zs-setup.mjs'), '--link', '../x', '--source-root', resolve('.')] }), /inside the checkout/);
+  for (const node of [setup, setupResult, setupResult.otherwise]) {
+    const rule = schema.$defs.GraphNode.oneOf.find(({ properties }) => properties.kind.const === node.kind);
+    for (const key of rule.required) assert.ok(Object.hasOwn(node, key), `${node.name}.${key} is required`);
+    for (const key of Object.keys(node)) assert.ok(Object.hasOwn(rule.properties, key), `${node.name}.${key} is unknown`);
+  }
+});
+
+test('testGateArgs and testGateBinding pin testFiles digests and --allow-test-edits and validate globs', () => {
+  const digest = 'c'.repeat(64);
+  const testFiles = { 'test/a.test.mjs': digest };
+  const plan = { command: 'npm test', timeoutSec: 10, source: 'zs-kit.json', entryDigest: digest, testEnv: [], testFiles };
+  const pinned = testGateArgs({ testPlan: plan });
+  assert.deepEqual(pinned, [
+    '--command', 'npm test', '--timeout', '10', '--source', 'zs-kit.json',
+    '--entry-digest', digest, '--test-files', JSON.stringify(testFiles),
+  ]);
+  assert.equal(testGateBinding([...gateCommand, ...pinned]).kind, 'script');
+
+  const editable = testGateArgs({ testPlan: plan, allowTestEdits: true });
+  assert.equal(editable.includes('--allow-test-edits'), true);
+  assert.equal(editable.includes('--test-files'), false);
+  assert.equal(testGateBinding([...gateCommand, ...editable]).kind, 'script');
+
+  assert.throws(() => testGateArgs({ allowTestEdits: 'yes' }), /boolean/);
+  assert.throws(() => testGateBinding([...gateCommand, '--allow-test-edits', '--allow-test-edits']), /Duplicate/);
+  assert.throws(() => testGateBinding([...gateCommand, '--test-files', 'not-json']), /JSON object/);
+  assert.throws(() => testGateBinding([...gateCommand, '--test-files', JSON.stringify({ '../escape.js': digest })]), /inside the checkout/);
+  assert.throws(() => testGateBinding([...gateCommand, '--test-files', JSON.stringify({ 'test/a.js': 'short' })]), /sha256/);
+
+  assert.equal(matchesTestGlob('test/a.js'), true);
+  assert.equal(matchesTestGlob('foo.test.mjs'), true);
+  assert.equal(matchesTestGlob('src/deep/bar.spec.ts'), true);
+  assert.equal(matchesTestGlob('__tests__/x/y.js'), true);
+  assert.equal(matchesTestGlob('src/app.js'), false);
+  assert.equal(matchesTestGlob('checks/one.js', testGlobList(['checks/**'])), true);
+  assert.throws(() => testGlobList('test/**'), /list of glob patterns/);
+});
+
+test('testGateArgs pins a persistent test baseline as one argv path', () => {
+  const digest = 'd'.repeat(64);
+  const plan = { command: 'npm test', timeoutSec: 10, source: 'zs-kit.json', entryDigest: digest,
+    testEnv: [], testFiles: { 'test/a.test.mjs': digest } };
+  const baselinePath = 'runs/2026-12-14/test-baseline.json';
+  const args = testGateArgs({ testPlan: plan, testBaseline: baselinePath });
+  assert.equal(args.at(-2), '--test-baseline');
+  assert.equal(args.at(-1), baselinePath);
+  assert.equal(parseTestGateArgs(args).testBaseline, baselinePath);
+  assert.throws(() => parseTestGateArgs([...args, '--test-baseline', baselinePath]), /Duplicate/);
+  assert.throws(() => parseTestGateArgs([...args, '--test-files', JSON.stringify({ 'test/other.test.js': digest })]), /cannot be combined/);
+});
+
+test('testEnvironment forwards only explicit allowlisted names plus testEnv and blocks NODE_* and NPM_CONFIG_* prefixes', () => {
+  const env = {
+    PATH: '/bin',
+    NODE_ENV: 'test',
+    NODE_OPTIONS: '--require evil.js',
+    NODE_AUTH_TOKEN: 'secret-node-token',
+    npm_config_cache: '/tmp/cache',
+    npm_config_userconfig: '/tmp/.npmrc',
+    npm_config__authToken: 'secret-npm-token',
+    CUSTOM_ALLOWED: 'ok',
+    CUSTOM_SECRET: 'nope',
+  };
+  const filtered = testEnvironment(env, ['CUSTOM_ALLOWED']);
+  assert.deepEqual(filtered, {
+    PATH: '/bin',
+    NODE_ENV: 'test',
+    npm_config_cache: '/tmp/cache',
+    npm_config_userconfig: '/tmp/.npmrc',
+    CUSTOM_ALLOWED: 'ok',
+  });
 });

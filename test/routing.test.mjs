@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { defaultConfig, readConfig } from '../lib/config.mjs';
 import { laneStats, readHistory } from '../lib/history.mjs';
 import { estimateRunCost } from '../lib/pricing.mjs';
-import { parseQuota, sampleQuota } from '../lib/quota.mjs';
+import { fiveHourResetTime, parseQuota, sampleQuota } from '../lib/quota.mjs';
 import { chooseLanes, classifyRisk } from '../lib/route.mjs';
 
 const config = await readConfig(defaultConfig);
@@ -250,4 +250,211 @@ test('OpenRouter estimates use keyless prices, cache for 24h and degrade gracefu
   });
   assert.deepEqual(await estimateRunCost({ worker: reviewer, acceptance: reviewer, code: reviewer }, usage, root), {});
   assert.equal(calls, 2);
+});
+
+test('default config merges cheap lanes with 1-3 tiers and rejects out-of-range tiers', async (t) => {
+  assert.deepEqual(
+    ['codex-luna', 'agy-hydrogen', 'claude-haiku'].map((id) => lane(id)?.tier),
+    [1, 1, 1],
+  );
+  assert.deepEqual(
+    ['agy-neon', 'codex-sol', 'agy-claude-sonnet', 'claude-sonnet'].map((id) => lane(id)?.tier),
+    [2, 2, 2, 2],
+  );
+  assert.equal(lane('agy-claude-opus')?.tier, 3);
+  assert.equal(lane('agy-claude-opus')?.strong, true);
+
+  const root = await tempRoot(t);
+  const badPath = join(root, 'bad.config.json');
+  const raw = { ...config, lanes: [{ ...lane('agy-neon'), tier: 4 }] };
+  await writeFile(badPath, JSON.stringify(raw));
+  await assert.rejects(() => readConfig(badPath), /lanes/);
+});
+
+test('risk targets tier 1/2/3 with closest-above then closest-below fallback for worker and reviewer', () => {
+  const noResetQuota = {
+    ...quota,
+    claude: { ...quota.claude, wreset: '2026-12-19 20:00' },
+  };
+  const small = choose({ risk: 'small', quota: noResetQuota });
+  assert.equal(small.worker.tier, 1);
+  assert.equal(small.acceptance.tier, 1);
+  assert.notEqual(small.worker.family, small.acceptance.family);
+
+  const noTier1 = config.lanes.filter((item) => item.tier !== 1);
+  const smallFallbackToMid = choose({ lanes: noTier1, risk: 'small', quota: noResetQuota });
+  assert.equal(smallFallbackToMid.worker.tier, 2);
+  assert.equal(smallFallbackToMid.acceptance.tier, 2);
+
+  const onlyTier3Worker = [
+    lane('agy-claude-opus'),
+    { ...lane('agy-neon'), roles: ['reviewer'] },
+  ];
+  const smallFallbackToStrong = choose({ lanes: onlyTier3Worker, risk: 'small', quota: noResetQuota });
+  assert.equal(smallFallbackToStrong.worker.id, 'agy-claude-opus');
+
+  const noTier2 = config.lanes.filter((item) => item.tier !== 2);
+  const normalFallback = choose({ lanes: noTier2, risk: 'normal', quota: noResetQuota });
+  assert.equal(normalFallback.worker.id, 'agy-claude-opus');
+  assert.equal(normalFallback.acceptance.tier, 1);
+
+  const criticalFallback = choose({ lanes: noTier1.filter((item) => item.tier !== 3), risk: 'critical', quota: noResetQuota });
+  assert.equal(criticalFallback.worker.tier, 2);
+  assert.equal(criticalFallback.acceptance.tier, 2);
+});
+
+test('resetPriority candidates are ordered by earliest weekly reset time', () => {
+  const lanes = [lane('agy-neon'), lane('codex-sol')];
+  const codexEarlier = {
+    ...quota,
+    codex: { ...quota.codex, h5: 50, weekly: 85, wreset: '2026-12-14 02:00' },
+    antigravity: { ...quota.antigravity, h5: 10, weekly: 20, wreset: '2026-12-14 14:00' },
+  };
+  assert.equal(choose({ lanes, quota: codexEarlier }).worker.id, 'codex-sol');
+
+  const agyEarlier = {
+    ...quota,
+    codex: { ...quota.codex, h5: 10, weekly: 20, wreset: '2026-12-14 14:00' },
+    antigravity: { ...quota.antigravity, h5: 50, weekly: 85, wreset: '2026-12-14 02:00' },
+  };
+  assert.equal(choose({ lanes, quota: agyEarlier }).worker.id, 'agy-neon');
+});
+
+test('fiveHourResetTime treats same-minute reset as now without shifting to next day', () => {
+  const sameMinMid = new Date(2026, 11, 13, 14, 30, 25);
+  const sameMinStart = new Date(2026, 11, 13, 14, 30, 0);
+  const nextMin = new Date(2026, 11, 13, 14, 31, 0);
+  assert.equal(fiveHourResetTime('14:30', sameMinMid), sameMinStart.getTime());
+  assert.equal(fiveHourResetTime('14:30', sameMinStart), sameMinStart.getTime());
+  assert.equal(fiveHourResetTime('14:30', nextMin), new Date(2026, 11, 14, 14, 30, 0).getTime());
+
+  const lanes = [lane('codex-sol'), lane('agy-neon')];
+  const blocked = choose({
+    lanes,
+    now: sameMinMid,
+    quota: {
+      codex: { ...quota.codex, h5: 80, reset: '14:30', status: 'SKIP' },
+      antigravity: { ...quota.antigravity, h5: 80, reset: '14:30', status: 'SKIP' },
+    },
+  });
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.next, undefined);
+});
+
+test('history counts only runs where the role executed and grants a retry 24h after low-acceptance', async (t) => {
+  const infraFailure = {
+    risk: 'normal',
+    terminalResult: { status: 'failed', reason: 'startup_error' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    collectedAt: new Date(+now - 1_000).toISOString(),
+  };
+  assert.equal(laneStats([infraFailure], lane('codex-sol'), 'worker', 'normal').n, 0);
+  assert.equal(laneStats([infraFailure], lane('agy-neon'), 'reviewer', 'normal').n, 0);
+
+  const workerFailed = {
+    risk: 'normal',
+    terminalResult: { status: 'failed', reason: 'worker_failed' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    collectedAt: new Date(+now - 1_000).toISOString(),
+  };
+  assert.equal(laneStats([workerFailed], lane('codex-sol'), 'worker', 'normal').n, 1);
+  assert.equal(laneStats([workerFailed], lane('codex-sol'), 'worker', 'normal').success, 0);
+  assert.equal(laneStats([workerFailed], lane('agy-neon'), 'reviewer', 'normal').n, 0);
+
+  const reviewerFailed = {
+    ...workerFailed,
+    reviewerVerdict: true,
+  };
+  assert.equal(laneStats([reviewerFailed], lane('agy-neon'), 'reviewer', 'normal').n, 1);
+  assert.equal(laneStats([reviewerFailed], lane('agy-neon'), 'reviewer', 'normal').success, 0);
+
+  const root = await tempRoot(t);
+  await mkdir(join(root, '20261213-190000'));
+  await writeFile(join(root, '20261213-190000', 'decision.json'), JSON.stringify({
+    risk: 'normal',
+    terminalResult: { status: 'failed' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    collectedAt: new Date(+now - 2_000).toISOString(),
+  }));
+  await writeFile(join(root, '20261213-190000', 'run.jsonl'), JSON.stringify({ type: 'startup_error' }) + '\n');
+
+  await mkdir(join(root, '20261213-190100'));
+  await writeFile(join(root, '20261213-190100', 'decision.json'), JSON.stringify({
+    risk: 'normal',
+    terminalResult: { status: 'failed' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    collectedAt: new Date(+now - 1_000).toISOString(),
+  }));
+  await writeFile(join(root, '20261213-190100', 'run.jsonl'), [
+    JSON.stringify({ status: { activeExecutions: [{ node: 'worker', execution: 'w1' }] } }),
+    JSON.stringify({ node: 'acceptance', signal: { verdict: 'rejected' } }),
+  ].join('\n') + '\n');
+
+  const loaded = await readHistory(root);
+  assert.equal(laneStats(loaded, lane('codex-sol'), 'worker', 'normal').n, 1);
+  assert.equal(laneStats(loaded, lane('agy-neon'), 'reviewer', 'normal').n, 1);
+
+  const makeFailures = (ageMs) => Array.from({ length: 5 }, (_, index) => ({
+    risk: 'normal',
+    workerRan: true,
+    terminalResult: { status: 'failed', reason: 'worker_failed' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    collectedAt: new Date(+now - ageMs - (4 - index) * 60_000).toISOString(),
+  }));
+  const lanes = [
+    { ...lane('codex-sol'), roles: ['worker'] },
+    { ...lane('agy-neon'), roles: ['reviewer'] },
+  ];
+  const stillBlocked = choose({ lanes, history: makeFailures(86_400_000) });
+  assert.equal(stillBlocked.blocked, true);
+  assert.match(stillBlocked.reason, /codex-sol \(worker, codex\): low-acceptance/);
+
+  const recovered = choose({ lanes, history: makeFailures(86_400_001) });
+  assert.equal(recovered.blocked, false);
+  assert.equal(recovered.worker.id, 'codex-sol');
+});
+
+test('history keeps missing log role evidence uncertain (null) and filters quota samples by role execution', async (t) => {
+  const root = await tempRoot(t);
+  await mkdir(join(root, '20261213-191000'));
+  await writeFile(join(root, '20261213-191000', 'decision.json'), JSON.stringify({
+    risk: 'normal',
+    terminalResult: { status: 'failed', reason: 'worker_failed' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    collectedAt: new Date(+now - 3_000).toISOString(),
+  }));
+  await writeFile(join(root, '20261213-191000', 'run.jsonl'), JSON.stringify({ type: 'unrecognized_event' }) + '\n');
+
+  const loaded = await readHistory(root);
+  assert.equal(loaded[0].workerRan, null);
+  assert.equal(loaded[0].reviewerVerdict, null);
+  assert.equal(laneStats(loaded, lane('codex-sol'), 'worker', 'normal').n, 1);
+  assert.equal(laneStats(loaded, lane('codex-sol'), 'worker', 'normal').success, 0);
+  assert.equal(laneStats(loaded, lane('agy-neon'), 'reviewer', 'normal').n, 0);
+
+  const setupFailures = Array.from({ length: 3 }, (_, index) => ({
+    risk: 'normal',
+    terminalResult: { status: 'failed', reason: 'setup_failed' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    quotaDelta: { scope: 'shared-provider-window', worker: { five: 25, week: 25 }, reviewer: { five: 25, week: 25 } },
+    collectedAt: new Date(+now - (3 - index) * 1_000).toISOString(),
+  }));
+  assert.equal(laneStats(setupFailures, lane('codex-sol'), 'worker', 'normal').measured, 0);
+  assert.equal(laneStats(setupFailures, lane('codex-sol'), 'worker', 'normal').five, null);
+  assert.equal(laneStats(setupFailures, lane('agy-neon'), 'reviewer', 'normal').measured, 0);
+  assert.equal(laneStats(setupFailures, lane('agy-neon'), 'reviewer', 'normal').five, null);
+
+  const workerOnlyFailures = Array.from({ length: 3 }, (_, index) => ({
+    risk: 'normal',
+    terminalResult: { status: 'failed', reason: 'worker_failed' },
+    selection: { worker: { id: 'codex-sol' }, acceptance: { id: 'agy-neon' } },
+    quotaDelta: { scope: 'shared-provider-window', worker: { five: 10, week: 5 }, reviewer: { five: 30, week: 30 } },
+    collectedAt: new Date(+now - (3 - index) * 1_000).toISOString(),
+  }));
+  const workerStats = laneStats(workerOnlyFailures, lane('codex-sol'), 'worker', 'normal');
+  const reviewerStats = laneStats(workerOnlyFailures, lane('agy-neon'), 'reviewer', 'normal');
+  assert.equal(workerStats.measured, 3);
+  assert.equal(workerStats.five, 10);
+  assert.equal(reviewerStats.measured, 0);
+  assert.equal(reviewerStats.five, null);
 });

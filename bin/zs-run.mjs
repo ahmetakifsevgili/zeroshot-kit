@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { defaultConfig, readConfig } from '../lib/config.mjs';
 import { secretRedactor } from '../lib/connections.mjs';
-import { prepareRouting, runOptions, runTask, selectTaskLanes, validateTask } from '../lib/run.mjs';
+import { prepareRouting, refreshLaunchQuota, resumeRun, RunConfigError, runOptions, runTask, selectTaskLanes, validateTask } from '../lib/run.mjs';
 
 let redact = secretRedactor();
 
@@ -13,21 +13,33 @@ async function main() {
     'worker-policy': { type: 'string' }, delivery: { type: 'string' }, worktree: { type: 'boolean' },
     'worktree-base': { type: 'string' }, 'no-pr-feedback': { type: 'boolean' }, detach: { type: 'boolean' },
     'test-command': { type: 'string' }, 'test-timeout': { type: 'string' },
+    'allow-no-tests': { type: 'boolean' }, 'allow-test-edits': { type: 'boolean' }, 'resume-dir': { type: 'string' },
     risk: { type: 'string' }, targets: { type: 'string', multiple: true },
   } });
+  const config = await readConfig(resolve(values.config ?? defaultConfig));
+  redact = secretRedactor(process.env, config.lanes);
+  if (values['resume-dir'] !== undefined) {
+    if (!values['resume-dir'].trim() || Object.keys(values).some((key) => !['config', 'resume-dir'].includes(key))) {
+      throw new RunConfigError('--resume-dir yalnız --config ile birlikte kullanılabilir');
+    }
+    const result = await resumeRun(config, values['resume-dir']);
+    if (result.blocked) console.error(redact(result.reason));
+    return result.exitCode;
+  }
   const options = runOptions(values);
   if (!values.cwd || !values.input || values.title === '') {
     throw new Error('Kullanım: node bin/zs-run.mjs --cwd <repo> --input <input.json> [--risk small|normal|critical] [--targets <yol>] [--dry-run] [--config <path>] [--test-command <komut> [--test-timeout <sn>]]');
   }
-  const config = await readConfig(resolve(values.config ?? defaultConfig));
-  redact = secretRedactor(process.env, config.lanes);
   const task = {
     cwd: resolve(values.cwd), input: resolve(values.input), title: values.title ?? 'software-change',
     testCommand: values['test-command'], testTimeout: values['test-timeout'],
+    allowNoTests: values['allow-no-tests'],
+    allowTestEdits: values['allow-test-edits'],
     risk: values.risk, targets: values.targets?.flatMap((value) => value.split(',').map((target) => target.trim())),
   };
   await validateTask(task);
   const routing = await prepareRouting(config, values);
+  if (!options.dryRun) await refreshLaunchQuota(config, routing);
   const selection = selectTaskLanes(config, task, routing);
   const result = selection.blocked ? selection : await runTask(config, task, options, routing, selection);
   if (!result.blocked) return result.exitCode;
@@ -40,5 +52,5 @@ try {
   process.exitCode = await main();
 } catch (error) {
   console.error(redact(`zs-run: ${error.message}`));
-  process.exitCode = 1;
+  process.exitCode = error instanceof RunConfigError ? 2 : 1;
 }

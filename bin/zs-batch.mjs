@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { runBatch } from '../lib/batch.mjs';
 import { defaultConfig, readConfig, readJson } from '../lib/config.mjs';
 import { secretRedactor } from '../lib/connections.mjs';
-import { prepareRouting, validateTask } from '../lib/run.mjs';
+import { prepareRouting, RunConfigError, validateTask } from '../lib/run.mjs';
 
 let redact = secretRedactor();
 
@@ -26,13 +26,16 @@ async function main() {
         cwd: typeof raw?.cwd === 'string' && raw.cwd.trim() ? resolve(dirname(taskFile), raw.cwd) : null,
         testCommand: raw?.testCommand,
         testTimeout: raw?.testTimeout,
+        allowNoTests: raw?.allowNoTests,
+        allowTestEdits: raw?.allowTestEdits,
         risk: raw?.risk,
         targets: raw?.targets,
       };
       await validateTask(task);
       tasks.push(task);
     } catch (error) {
-      throw new Error(`--tasks sıra ${index + 1}: ${error.message}`);
+      const ErrorType = error instanceof RunConfigError ? RunConfigError : Error;
+      throw new ErrorType(`--tasks sıra ${index + 1}: ${error.message}`, { cause: error });
     }
   }
   const routing = await prepareRouting(config, values);
@@ -44,5 +47,5 @@ try {
   process.exitCode = await main();
 } catch (error) {
   console.error(redact(`zs-batch: ${error.message}`));
-  process.exitCode = 1;
+  process.exitCode = error instanceof RunConfigError ? 2 : 1;
 }

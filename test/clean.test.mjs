@@ -92,6 +92,43 @@ test('cleanOptions validates flags and defaultWorktreesDir resolves next to zero
   assert.match(defaultWorktreesDir(config), /state-worktrees$/);
 });
 
+test('detached cleanup reads Zeroshot status and preserves running, failed and unreadable runs', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'zs-kit-detached-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const worktreesDir = join(root, 'worktrees');
+  const runsRoot = join(root, 'runs');
+  const statuses = { success: 'succeeded', failure: 'failed', active: null, unavailable: null };
+  for (const runId of Object.keys(statuses)) {
+    const dir = join(runsRoot, runId);
+    await mkdir(dir, { recursive: true });
+    await mkdir(join(worktreesDir, runId), { recursive: true });
+    await writeFile(join(dir, 'decision.json'), JSON.stringify({ runId, detached: true, delivery: 'none' }));
+  }
+  const queried = [];
+  const capture = async (program, args) => {
+    if (program === config.zeroshotCmd) {
+      const [, runId] = args;
+      assert.deepEqual(args, ['status', runId]);
+      queried.push(runId);
+      if (runId === 'unavailable') throw new Error('status unavailable');
+      return JSON.stringify({ runId, status: { terminalResult: statuses[runId] && { status: statuses[runId] } } });
+    }
+    assert.equal(program, 'git');
+    assert.equal(args[0], '--no-optional-locks');
+    if (args.at(-1) === '--git-common-dir') return join(root, 'repo', '.git');
+    if (args.at(-1) === '--git-dir') return join(root, 'repo', '.git', 'worktrees', 'fixture');
+    if (args.at(-1) === 'HEAD') return 'fixture-branch';
+    assert.equal(args.at(-1), '--porcelain');
+    return '';
+  };
+  const { report } = await cleanWorktrees(config, { worktreesDir, runsRoot, olderThanDays: 0 }, { capture });
+  assert.deepEqual(queried.sort(), Object.keys(statuses).sort());
+  assert.deepEqual(report.entries.map(({ runId, status, eligible }) => [runId, status, eligible]), [
+    ['active', 'running', false], ['failure', 'failed', false], ['success', 'succeeded', true],
+    ['unavailable', 'running', false],
+  ]);
+});
+
 test('cleanWorktrees enforces the full safety matrix across dry-run, apply, older-than and force-dirty', async (t) => {
   const { repoDir, worktreesDir, runsRoot, addWorktree, addRunRecord } = await setupFixture(t);
   const now = new Date('2026-12-13T20:00:00.000Z');

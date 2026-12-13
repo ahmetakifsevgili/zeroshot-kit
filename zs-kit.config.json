@@ -10,6 +10,7 @@
   "quotaCmd": "C:/Users/ahmet/AppData/Local/Programs/CodexBar/quota-live.cmd",
   "quotaTimeoutMs": 125000,
   "postmortem": false,
+  "controller": "contained",
   "workerPolicy": "subscription-first",
   "reviewerPolicy": "subscription-only",
   "maxParallelRuns": 2,
@@ -23,6 +24,7 @@
       "family": "google",
       "quotaRow": "antigravity",
       "roles": ["worker", "reviewer"],
+      "tier": 2,
       "enabled": true
     },
     {
@@ -34,6 +36,7 @@
       "family": "openai",
       "quotaRow": "codex",
       "roles": ["worker", "reviewer"],
+      "tier": 2,
       "enabled": true
     },
     {
@@ -44,7 +47,7 @@
       "family": "anthropic",
       "quotaRow": "antigravity-claude",
       "roles": ["reviewer", "worker"],
-      "tier": 1,
+      "tier": 2,
       "enabled": true
     },
     {
@@ -55,7 +58,7 @@
       "family": "anthropic",
       "quotaRow": "antigravity-claude",
       "roles": ["reviewer", "worker"],
-      "tier": 2,
+      "tier": 3,
       "strong": true,
       "enabled": true
     },
@@ -67,8 +70,44 @@
       "family": "anthropic",
       "quotaRow": "claude",
       "roles": ["reviewer"],
+      "tier": 2,
       "priority": 90,
       "thresholds": { "h5": 40, "weekly": 60 },
+      "enabled": true
+    },
+    {
+      "id": "codex-luna",
+      "harness": "codex",
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "effort": "medium",
+      "family": "openai",
+      "quotaRow": "codex",
+      "roles": ["worker", "reviewer"],
+      "tier": 1,
+      "enabled": true
+    },
+    {
+      "id": "agy-hydrogen",
+      "harness": "antigravity",
+      "provider": "google",
+      "model": "gemini-4-hydrogen-low",
+      "family": "google",
+      "quotaRow": "antigravity",
+      "roles": ["worker", "reviewer"],
+      "tier": 1,
+      "enabled": true
+    },
+    {
+      "id": "claude-haiku",
+      "harness": "claude",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "family": "anthropic",
+      "quotaRow": "claude",
+      "roles": ["worker", "reviewer"],
+      "tier": 1,
+      "thresholds": { "h5": 70, "weekly": 60 },
       "enabled": true
     },
     {
