@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { parseTestGateArgs, resolveTestCommand, testTimeoutMs, validateTestCommand } from '../lib/test-gate.mjs';
 
 const maxDiagnostic = 6000;
 const windows = process.platform === 'win32';
@@ -8,20 +8,6 @@ function tail(text, limit) {
   if (limit <= 0) return '';
   const part = text.slice(-limit);
   return /^[\uDC00-\uDFFF]/.test(part) ? part.slice(1) : part;
-}
-
-async function readOptionalJson(file) {
-  try {
-    const text = await readFile(file, 'utf8');
-    try {
-      return { value: JSON.parse(text.replace(/^\uFEFF/, '')) };
-    } catch {
-      throw new Error('invalid JSON');
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') return undefined;
-    throw new Error(`${file}: ${error.message}`);
-  }
 }
 
 function terminate(child) {
@@ -92,26 +78,15 @@ try {
     throw new Error('Verifier input must be one JSON value');
   }
 
-  const config = await readOptionalJson('zs-kit.json');
-  let timeoutSec = 600;
-  if (config) {
-    command = config.value?.testCommand;
-    timeoutSec = config.value?.timeoutSec ?? timeoutSec;
-    if (typeof command !== 'string' || !command.trim() || command.includes('\0')) {
-      throw new Error('zs-kit.json testCommand must be a nonempty command string');
-    }
-  } else {
-    const script = (await readOptionalJson('package.json'))?.value?.scripts?.test;
-    if (typeof script === 'string' && script.trim()) command = 'npm test';
-  }
+  const test = parseTestGateArgs(process.argv.slice(2)) ?? await resolveTestCommand('.');
+  ({ command } = test);
+  if (test.source === 'zs-kit.json') validateTestCommand(command, 'zs-kit.json testCommand');
 
   if (!command) {
     send('accepted', 'no test command configured');
   } else {
-    const timeoutMs = Math.round(timeoutSec * 1000);
-    if (typeof timeoutSec !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
-      throw new Error('zs-kit.json timeoutSec must correspond to 1–2147483647 milliseconds');
-    }
+    const { timeoutSec, source } = test;
+    const timeoutMs = testTimeoutMs(timeoutSec, source === 'cli' ? '--timeout' : 'zs-kit.json timeoutSec');
     const { code, signal, timedOut, output } = await runTest(command, timeoutMs);
     const status = `exit code: ${code ?? 'unavailable'}${signal ? ` (${signal})` : ''}${timedOut ? `, timed out after ${timeoutSec}s` : ''}`;
     const header = `[tests] ${tail(command, 1500)} | ${status}`;

@@ -13,14 +13,18 @@ async function main() {
     config: { type: 'string' }, 'dry-run': { type: 'boolean' }, 'quota-file': { type: 'string' },
     'worker-policy': { type: 'string' }, delivery: { type: 'string' }, worktree: { type: 'boolean' },
     'worktree-base': { type: 'string' }, 'no-pr-feedback': { type: 'boolean' }, detach: { type: 'boolean' },
+    'test-command': { type: 'string' }, 'test-timeout': { type: 'string' },
   } });
   const options = runOptions(values);
   if (!values.cwd || !values.input || values.title === '') {
-    throw new Error('Kullanım: node bin/zs-run.mjs --cwd <repo> --input <input.json> [--title <t>] [--dry-run] [--config <path>]');
+    throw new Error('Kullanım: node bin/zs-run.mjs --cwd <repo> --input <input.json> [--title <t>] [--dry-run] [--config <path>] [--test-command <komut> [--test-timeout <sn>]]');
   }
   const config = await readConfig(resolve(values.config ?? defaultConfig));
   redact = secretRedactor(process.env, config.lanes);
-  const task = { cwd: resolve(values.cwd), input: resolve(values.input), title: values.title ?? 'software-change' };
+  const task = {
+    cwd: resolve(values.cwd), input: resolve(values.input), title: values.title ?? 'software-change',
+    testCommand: values['test-command'], testTimeout: values['test-timeout'],
+  };
   await validateTask(task);
   const routing = await prepareRouting(config, values);
   const selection = selectLanes(routing.ranked, { workerPolicy: routing.policy, reviewerPolicy: config.reviewerPolicy });

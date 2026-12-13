@@ -53,6 +53,14 @@ Koşuları görüntülemek için yukarıdaki config ve state ortam değişkenler
 
 ## Test komutu
 
+Tekil koşuya test komutunu doğrudan verebilirsin. Kapı bu komutu çalışma alanının kökünden çalıştırır.
+
+```powershell
+node bin/zs-run.mjs --cwd D:\repos\app --input fixtures\input.json --test-command 'npm --prefix web test' --test-timeout 120
+```
+
+Toplu koşuda aynı ayarlar görev öğesinde `"testCommand": "npm --prefix web test"` ve `"testTimeout": 120` olarak verilir. Dışarıdan komut verildiğinde kapı `zs-kit.json` ve `package.json` dosyalarını okumaz. `--test-timeout` ve `testTimeout` isteğe bağlıdır ve komutla birlikte kullanılır.
+
 Hedef deponun kökünde isteğe bağlı bir `zs-kit.json` kullan:
 
 ```json
@@ -62,6 +70,6 @@ Hedef deponun kökünde isteğe bağlı bir `zs-kit.json` kullan:
 }
 ```
 
-`timeoutSec` varsayılan olarak 600 saniyedir. `zs-kit.json` bulunamazsa kapı `package.json` içindeki `scripts.test` için `npm test` çalıştırır. İki kaynak da komut sağlamazsa kapı `no test command configured` mesajıyla geçer. Komut hedef deponun kabuğunda çalışır. Çıktının son bölümü, komut ve çıkış durumuyla birlikte en fazla 6000 karakter olarak kaydedilir. Windows `.cmd` sarmalayıcılarında komut satırı argümanları çift tırnak, yüzde işareti veya satır sonu içeremez.
+Varsayılan zaman aşımı 600 saniyedir. `zs-kit.json` bulunamazsa kapı `package.json` içindeki `scripts.test` için `npm test` çalıştırır. İki kaynak da komut sağlamazsa kapı `no test command configured` mesajıyla geçer. `decision.json` içindeki `testCommandSource` alanı, planlama sırasında `cli`, `zs-kit.json`, `package.json` veya `none` değerini kaydeder. Dosya tabanlı komutu kapı çalıştığı anda kendi çalışma alanından okur. Komut hedef deponun kabuğunda çalışır. Çıktının son bölümü, komut ve çıkış durumuyla birlikte en fazla 6000 karakter olarak kaydedilir. Windows `.cmd` sarmalayıcılarında komut satırı argümanları çift tırnak, yüzde işareti veya satır sonu içeremez.
 
 Kit testlerini `npm test` ile çalıştır. Alt süreç izinleri kısıtlıysa `node --test --test-isolation=none test/kit.test.mjs test/launch.test.mjs` süreç başlatmayan testleri çalıştırır.

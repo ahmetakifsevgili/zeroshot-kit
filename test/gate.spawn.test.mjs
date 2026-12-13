@@ -8,12 +8,12 @@ import { fileURLToPath } from 'node:url';
 
 const gate = fileURLToPath(new URL('../bin/zs-test-gate.mjs', import.meta.url));
 
-function invoke(context, { config, packageJson, input = 'null' } = {}) {
+function invoke(context, { config, packageJson, input = 'null', args = [] } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'zs-gate-test-'));
   context.after(() => rmSync(cwd, { recursive: true, force: true }));
   if (config) writeFileSync(join(cwd, 'zs-kit.json'), JSON.stringify(config));
   if (packageJson) writeFileSync(join(cwd, 'package.json'), JSON.stringify(packageJson));
-  const child = spawnSync(process.execPath, [gate], { cwd, input, encoding: 'utf8', timeout: 8000 });
+  const child = spawnSync(process.execPath, [gate, ...args], { cwd, input, encoding: 'utf8', timeout: 8000 });
   assert.ifError(child.error);
   assert.equal(child.status, 0, child.stderr);
   const envelope = JSON.parse(child.stdout);
@@ -67,4 +67,28 @@ test('test gate returns a rejected verifier envelope on internal input and confi
   assert.match(badInput.stderr, /JSON/);
   assert.equal(badConfig.signals.verdict, 'rejected');
   assert.match(badConfig.stderr, /testCommand/);
+});
+
+test('test gate uses argv in an unconfigured folder and bypasses repository configuration', (t) => {
+  const passed = invoke(t, { args: ['--command', `node -e "console.log('argv-test-passed')"`] });
+  assert.equal(passed.signals.verdict, 'accepted');
+  assert.match(passed.diagnostic.message, /exit code: 0\nargv-test-passed/);
+
+  const failed = invoke(t, {
+    config: { testCommand: 5 },
+    packageJson: { scripts: { test: 'exit 0' } },
+    args: ['--command', 'node -e "process.exitCode=7"'],
+  });
+  assert.equal(failed.signals.verdict, 'rejected');
+  assert.match(failed.diagnostic.message, /exit code: 7/);
+});
+
+test('test gate uses the argv timeout and rejects invalid argv with a verifier envelope', (t) => {
+  const timedOut = invoke(t, { args: ['--command', 'node -e "setTimeout(()=>{},15000)"', '--timeout', '0.2'] });
+  assert.equal(timedOut.signals.verdict, 'rejected');
+  assert.match(timedOut.diagnostic.message, /timed out after 0.2s/);
+
+  const invalid = invoke(t, { args: ['--unknown', 'node'] });
+  assert.equal(invalid.signals.verdict, 'rejected');
+  assert.match(invalid.stderr, /Unknown test gate flag/);
 });

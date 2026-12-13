@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -59,6 +59,37 @@ test('detach requires a worktree and delivery graphs must retain the post-review
   assert.throws(() => patchSoftwareChange(JSON.parse(graph), {
     gateCommand: ['node', defaultConfig], delivery: 'pull_request',
   }), /deliver must follow reviews/);
+});
+
+test('runTask records the test source and passes task overrides as literal runtime arguments', async (t) => {
+  const cwd = await tempRoot(t);
+  const runsRoot = await tempRoot(t);
+  const ranked = rankLanes({ lanes: config.lanes, quota, now });
+  const selection = selectLanes(ranked);
+  const routing = { env: {}, quota, now, redact: (text) => text };
+  const options = runOptions({ 'dry-run': true });
+  const run = async (overrides = {}) => {
+    const { runDir } = await runTask(config, { ...task, cwd, ...overrides }, options, routing, selection,
+      { capture: async () => graph, runsRoot });
+    const read = async (name) => JSON.parse(await readFile(join(runDir, name), 'utf8'));
+    return { decision: await read('decision.json'), runtime: await read('runtime.json') };
+  };
+
+  const noCommand = await run();
+  assert.equal(noCommand.decision.testCommandSource, 'none');
+  assert.equal(noCommand.runtime.nodes.tests.command.length, 2);
+  await writeFile(join(cwd, 'package.json'), JSON.stringify({ scripts: { test: 'node test.mjs' } }));
+  assert.equal((await run()).decision.testCommandSource, 'package.json');
+  await writeFile(join(cwd, 'zs-kit.json'), JSON.stringify({ testCommand: 'node other-test.mjs' }));
+  assert.equal((await run()).decision.testCommandSource, 'zs-kit.json');
+
+  const testCommand = 'npm --prefix web test && npm --prefix api test';
+  const override = await run({ testCommand, testTimeout: '1.5' });
+  assert.equal(override.decision.testCommandSource, 'cli');
+  assert.deepEqual(override.runtime.nodes.tests.command, [
+    ...noCommand.runtime.nodes.tests.command, '--command', testCommand, '--timeout', '1.5',
+  ]);
+  await assert.rejects(run({ testTimeout: 1 }), /requires --command/);
 });
 
 test('pull-request delivery keeps the graph gate and records native receipt links', async (t) => {
@@ -144,11 +175,15 @@ test('batch reuses eligible lanes, overflows to another writer and leaves excess
   const ranked = rankLanes({ lanes: config.lanes, quota, now });
   const routing = { quota, now, ranked, policy: config.workerPolicy, redact: (text) => text };
   const tasks = [1, 2, 3].map((index) => ({ ...task, title: `Task ${index}` }));
+  Object.assign(tasks[0], { testCommand: 'npm --prefix web test', testTimeout: 20 });
   const launched = [];
   const submit = async (_config, entry, options, snapshot, selection) => {
     assert.equal(snapshot, routing);
     assert.equal(options.detach, true);
     assert.equal(options.worktree, true);
+    const original = tasks.find(({ title }) => title === entry.title);
+    assert.equal(entry.testCommand, original.testCommand);
+    assert.equal(entry.testTimeout, original.testTimeout);
     launched.push(selection.worker.id);
     return { exitCode: 0, runId: `fixture-${entry.title}` };
   };

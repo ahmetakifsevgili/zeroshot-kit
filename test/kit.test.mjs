@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { patchSoftwareChange } from '../lib/graph.mjs';
+import { patchSoftwareChange, testGateBinding } from '../lib/graph.mjs';
 import { parseQuota } from '../lib/quota.mjs';
 import { chooseLanes } from '../lib/route.mjs';
 import { buildRuntime } from '../lib/runtime.mjs';
@@ -154,4 +154,16 @@ test('buildRuntime configures the worker session, cross-provider reviews and scr
     },
   });
   assert.equal(buildRuntime(selection, { gateCommand, postmortem: true }).globalAgents.postmortem.enabled, true);
+});
+
+test('testGateBinding accepts literal command and timeout pairs and rejects invalid arguments', () => {
+  const command = [...gateCommand, '--command', 'npm --prefix web test', '--timeout', '0.2'];
+  assert.deepEqual(testGateBinding(command), { kind: 'script', command });
+  assert.deepEqual(testGateBinding(command.slice(0, 4)).command, command.slice(0, 4));
+  assert.throws(() => testGateBinding([...command, '--unknown', 'value']), /Unknown test gate flag/);
+  assert.throws(() => testGateBinding([...command, '--timeout', '1']), /Duplicate test gate flag/);
+  assert.throws(() => testGateBinding([...gateCommand, '--command']), /requires a string value/);
+  assert.throws(() => testGateBinding([...gateCommand, '--timeout', '1']), /requires --command/);
+  assert.throws(() => testGateBinding([...gateCommand, '--command', ' ']), /nonempty command/);
+  assert.throws(() => testGateBinding([...gateCommand, '--command', 'npm test', '--timeout', '0']), /milliseconds/);
 });
