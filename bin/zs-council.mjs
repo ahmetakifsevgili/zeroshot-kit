@@ -95,7 +95,7 @@ async function main() {
 
   const chair = values.chair
     ? config.lanes.find((l) => l.id === values.chair)
-    : members[0];
+    : (config.lanes.find((l) => l.id === config.councilChair && l.enabled !== false) ?? members[0]);
   if (values.chair && !chair) {
     throw new Error(`Bilinmeyen chair lane: ${values.chair}`);
   }
