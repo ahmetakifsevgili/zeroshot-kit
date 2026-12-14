@@ -212,6 +212,17 @@ node bin/team.mjs status --json
 node bin/team.mjs status --md status.md
 ```
 
+### Sabah özeti
+
+Telefonda okunacak kısa sabah raporunu üretir. Varsayılan olarak son 24 saati, `D:\devhome\AgentHub` kasasını ve depo içindeki `runs/` klasörünü okur; raporu yerel tarihle `D:\devhome\team-reports\sabah-YYYY-MM-DD.md` yoluna yazar.
+
+```powershell
+node bin/team.mjs morning
+node bin/team.mjs morning --since 12h --quota
+```
+
+Girdi yollarını `--ledger`, `--vault` ve `--runs`; çıktı yolunu `--out` ile belirleyebilirsin. Defter varsayılanı `TEAM_LEDGER` ortam değişkenini veya `D:\devhome\team-ledger\events.jsonl` yolunu kullanır.
+
 Varsayılan çıktı önce açık işleri, ardından onay bekleyenleri (`input_required` + `needs`), sonra seçili pencere (varsayılan 24 saat) içinde biten/başarısız işleri, en sonda ihlal ve geçersiz satır sayılarını kısa Türkçe metin olarak gösterir. `--json` `{ tasks, invalid, violations }` nesnesini yazar, `--md <dosya>` aynı özeti telefonda okunacak Markdown olarak kaydeder. Bilinmeyen komut kullanım bilgisini yazıp çıkış kodu `2` ile sonlanır.
 
 
