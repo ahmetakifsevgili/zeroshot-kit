@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { defaultConfig, readConfig } from '../lib/config.mjs';
 import { secretRedactor } from '../lib/connections.mjs';
 import { runWithEscalation } from '../lib/escalate.mjs';
-import { prepareRouting, refreshLaunchQuota, resumeRun, RunConfigError, runOptions, runTask, selectTaskLanes, validateTask } from '../lib/run.mjs';
+import { checkDetachedSource, prepareRouting, refreshLaunchQuota, resumeRun, RunConfigError, runOptions, runTask, selectTaskLanes, validateTask } from '../lib/run.mjs';
 
 let redact = secretRedactor();
 
@@ -18,9 +18,16 @@ async function main() {
     risk: { type: 'string' }, targets: { type: 'string', multiple: true },
     'allowed-paths': { type: 'string', multiple: true },
     escalate: { type: 'boolean' },
+    'check-source': { type: 'string' },
   } });
   const config = await readConfig(resolve(values.config ?? defaultConfig));
   redact = secretRedactor(process.env, config.lanes);
+  if (values['check-source'] !== undefined) {
+    if (!values.config || !values['check-source'].trim() || Object.keys(values).some((key) => !['config', 'check-source'].includes(key))) {
+      throw new RunConfigError('--check-source yalnız --config ile birlikte kullanılabilir');
+    }
+    return (await checkDetachedSource(values['check-source'])).exitCode;
+  }
   if (values['resume-dir'] !== undefined) {
     if (!values['resume-dir'].trim() || Object.keys(values).some((key) => !['config', 'resume-dir'].includes(key))) {
       throw new RunConfigError('--resume-dir yalnız --config ile birlikte kullanılabilir');
