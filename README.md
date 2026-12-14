@@ -238,3 +238,15 @@ zs-council --question "Mimari değişikliği" --explicit --dry-run
 ```bash
 node bin/zs-improve.mjs --proposal proposal.json --target D:\devhome\zeroshot-kit --golden num-clamp,fix-duration --golden-repeat 1
 ```
+
+## Ortak beyin baglami
+
+Gerçek (kuru olmayan) gönderimlerde kit, görev metninin ilk 300 karakteriyle `py -3 -I <beyin> context <sorgu> --list --limit 5 --no-sync --budget-chars 1000 --compact-json` komutunu çalıştırır. `<beyin>` `BEYIN_PATH` ortam değişkeni veya varsayılan `D:\devhome\AgentHub\beyin.py` dosyasıdır. Komut 20 saniyede zaman aşımına uğrar. Dönen notlar `## Ortak beyinden ilgili notlar (otomatik, dogrulanmamis olabilir)` başlığıyla en fazla 1200 karakterlik bir blok olur. Blok, özgün görev metninin üstüne eklenir ve `runs/<koşu>/input.json` olarak Zeroshot'a verilir. Özgün `--input` dosyası değişmez; içerik özeti (digest) onun üzerinden alınmaya devam eder.
+
+- Beyin dosyası yoksa, `py` bulunamazsa, komut hata verirse, geçersiz JSON dönerse, kayıt bulunamazsa veya `abstained: true` gelirse blok boş kalır ve koşu bunu hata olarak görmez.
+- `ZS_BRAIN=off` ortam değişkeni beyin çağrısını tamamen kapatır. Kuru koşu beyini hiç çağırmaz.
+- `decision.json` içindeki `brain: { used, records, chars }` alanı bağlamın kullanılıp kullanılmadığını gösterir.
+
+## Kaynak depo koruması
+
+`--worktree` ile yapılan ön plan koşularında kit, gönderimden önce ve terminal sonuçtan sonra `--cwd` deposunun `git status --porcelain=v1 -uall` çıktısını ve `HEAD` değerini karşılaştırır. Koşu sırasında kaynak depoda değişiklik varsa `decision.json` içine `sourceGuard: { changed: true, files: [...] }` (en fazla 50 dosya) yazılır, sonuç `failed` olur, çıkış kodu `1` döner ve takım defterine `kaynak depo kirlendi` özetiyle başarısız olay yazılır. Durum okunamazsa `sourceGuard: { unavailable: true }` yazılır ve koşu etkilenmez. Bu kontrol gitignore ile dışlanan dosyaları ve koşu başlamadan önce zaten kirli olup koşu sırasında aynı satırı değişmeyen dosyaları görmez.
