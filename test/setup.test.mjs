@@ -1,3 +1,4 @@
+import { removeDirWithRetry } from './cleanup.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ const setup = fileURLToPath(new URL('../bin/zs-setup.mjs', import.meta.url));
 
 function temp(context) {
   const dir = mkdtempSync(join(tmpdir(), 'zs-setup-test-'));
-  context.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 60, retryDelay: 250 }));
+  context.after(() => removeDirWithRetry(dir));
   return dir;
 }
 
