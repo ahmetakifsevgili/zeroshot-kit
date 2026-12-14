@@ -1,3 +1,4 @@
+import { removeDirWithRetry } from './cleanup.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ const gate = fileURLToPath(new URL('../bin/zs-test-gate.mjs', import.meta.url));
 
 function workdir(context, { config, packageJson } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'zs-gate-test-'));
-  context.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 60, retryDelay: 250 }));
+  context.after(() => removeDirWithRetry(cwd));
   if (config) writeFileSync(join(cwd, 'zs-kit.json'), JSON.stringify(config));
   if (packageJson) writeFileSync(join(cwd, 'package.json'), JSON.stringify(packageJson));
   return cwd;
