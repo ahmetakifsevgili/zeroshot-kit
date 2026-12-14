@@ -101,7 +101,11 @@ test('runImprove locates worktree from runId, uses working-tree diff, and prints
           exitCode: 0,
           report: {
             verdict: 'pass',
-            tasks: [{ id: 'num-clamp', critical: true, passK: 1, passed: true }],
+            // audit 2026-12-14: every critical manifest task (num-clamp, fix-duration) must report pass^k
+            tasks: [
+              { id: 'num-clamp', critical: true, passK: 1, passed: true },
+              { id: 'fix-duration', critical: true, passK: 1, passed: true },
+            ],
           },
         }),
       },
@@ -120,9 +124,10 @@ test('runImprove locates worktree from runId, uses working-tree diff, and prints
     assert.match(result.report.diff_stat, /Untracked files: 1/);
 
     const reportMd = await readFile(join(result.reportDir, 'report.md'), 'utf8');
-    const addCmd = `git -C "${expectedWorktree}" add -A`;
-    const commitCmd = `git -C "${expectedWorktree}" commit -m "Improve gate"`;
-    const mergeCmd = `git -C "${targetDir}" merge --no-ff zs/run-uuid-42`;
+    // audit 2026-12-14: commands are shell-quoted (single quotes) in the bash block of the report
+    const addCmd = `git -C '${expectedWorktree}' add -A`;
+    const commitCmd = `git -C '${expectedWorktree}' commit -m 'Improve gate'`;
+    const mergeCmd = `git -C '${targetDir}' merge --no-ff 'zs/run-uuid-42'`;
     const addIdx = reportMd.indexOf(addCmd);
     const commitIdx = reportMd.indexOf(commitCmd);
     const mergeIdx = reportMd.indexOf(mergeCmd);

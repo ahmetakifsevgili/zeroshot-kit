@@ -199,3 +199,61 @@ test('buildMemberInvocation builds expected args for anthropic, openai, and goog
   assert.ok(agySpec.args.includes('agy'));
   assert.ok(agySpec.args.includes('read'));
 });
+
+test('runCouncil returns quota_unknown when quotaRows is missing and explicit is false', async () => {
+  const res = await runCouncil(
+    {
+      question: 'Test question',
+      members: [
+        { id: 'agy-neon', family: 'google', model: 'm1', provider: 'antigravity', quotaRow: 'antigravity' },
+        { id: 'codex-sol', family: 'openai', model: 'm2', provider: 'codex', quotaRow: 'codex' },
+      ],
+      quotaRows: undefined,
+      explicit: false,
+    },
+    { runMember: async () => ({ ok: true, text: 'ok' }) },
+  );
+  assert.equal(res.status, 'quota_unknown');
+  assert.equal(res.failedPhase, 'quota');
+});
+
+test('runCouncil returns insufficient_quorum when round2 drops below 2 families and does not call chair', async () => {
+  let chairCalled = false;
+  const members = [
+    { id: 'agy-neon', family: 'google', model: 'm1', provider: 'antigravity', quotaRow: 'antigravity' },
+    { id: 'codex-sol', family: 'openai', model: 'm2', provider: 'codex', quotaRow: 'codex' },
+  ];
+  const res = await runCouncil(
+    {
+      question: 'Should agy-neon or codex-sol lead?',
+      evidence: ['agy-neon log'],
+      members,
+      chair: members[0],
+      quotaRows: { antigravity: { status: 'OK' }, codex: { status: 'OK' } },
+    },
+    {
+      runMember: (() => {
+        let calls = 0;
+        return async (member, prompt) => {
+          calls += 1;
+          if (calls > 4) {
+            chairCalled = true;
+            return { ok: true, text: 'chair' };
+          }
+          if (calls > 2) {
+            // Verify question and evidence are anonymized in round-2 prompt
+            const text = String(prompt ?? '');
+            assert.ok(!text.includes('agy-neon'));
+            assert.ok(!text.includes('codex-sol'));
+            const m = member?.member ?? member;
+            if (m?.id === 'codex-sol') throw new Error('timeout');
+          }
+          return { ok: true, text: `answer from ${member.id}` };
+        };
+      })(),
+    },
+  );
+  assert.equal(res.status, 'insufficient_quorum');
+  assert.equal(res.failedPhase, 'round2');
+  assert.equal(chairCalled, false);
+});

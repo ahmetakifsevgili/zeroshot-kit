@@ -430,3 +430,31 @@ test('runTask detached writes only submitted/working, failed writes summary=reas
   assert.deepEqual(failEvents.map((e) => e.state), ['submitted', 'working', 'failed']);
   assert.equal(failEvents[2].summary, 'review_failed');
 });
+
+test('appendEvent returns { ok: false, warning } when stale lock cannot be removed before deadline', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zs-ledger-stale-'));
+  try {
+    const targetPath = join(dir, 'events.jsonl');
+    const fakeFs = {
+      mkdir: async () => {},
+      open: async () => {
+        const err = new Error('EEXIST');
+        err.code = 'EEXIST';
+        throw err;
+      },
+      stat: async () => ({ mtimeMs: 0 }),
+      unlink: async () => {
+        throw new Error('EPERM: cannot unlink');
+      },
+      appendFile: async () => {},
+    };
+    const res = await appendEvent(
+      { task_id: 'T-20261214-030000-0001', source: 'zeroshot', state: 'submitted', title: 't', project: 'p', cwd: dir },
+      { path: targetPath, fs: fakeFs, lockTimeoutMs: 50 },
+    );
+    assert.equal(res.ok, false);
+    assert.match(res.warning, /Timed out/i);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
