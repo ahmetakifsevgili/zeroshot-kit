@@ -128,6 +128,10 @@ Varsayılan test zaman aşımı 600 saniyedir. Komut yazar başlamadan önce CLI
 
 Kit testlerini `npm test` ile çalıştır. Alt süreç izinleri kısıtlıysa `node --test --test-isolation=none test/kit.test.mjs test/launch.test.mjs test/routing.test.mjs` süreç başlatmayan testleri çalıştırır.
 
+## Kapsam bekçisi
+
+`zs-run --allowed-paths src/** --allowed-paths docs/*.md` görevde değiştirilebilecek repo yollarını belirtir; her değer virgülle ayrılmış birden çok glob da içerebilir. `zs-batch` görev nesnelerinde aynı kapsam `allowedPaths` dizisiyle verilir. Yapılandırılmış test globları kapsam içinde kalır; böylece yeni testler eklenebilir. Git durumu okunamazsa kapı güvenli biçimde başarısız olur.
+
 ## Worktree temizliği (`zs-clean`)
 
 Zeroshot `--worktree` koşularında `state-worktrees\<runId>` çalışma ağaçlarını koşu bitince bırakır. `bin/zs-clean.mjs` her klasörü `runs/*/decision.json` ve `runs/*/run.jsonl` kayıtlarıyla eşleştirir. Terminal kaydı eksik olan ayrık koşunun durumunu salt okunur `zeroshot status <runId>` komutuyla öğrenir. Ardından teslim, yaş, gerçek yol sınırı, kaynak depo, uzak dal teslimi ve commit edilmemiş değişiklikler için mevcut temizlik kontrolleri uygulanır.
