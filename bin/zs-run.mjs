@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { defaultConfig, readConfig } from '../lib/config.mjs';
 import { secretRedactor } from '../lib/connections.mjs';
+import { runWithEscalation } from '../lib/escalate.mjs';
 import { prepareRouting, refreshLaunchQuota, resumeRun, RunConfigError, runOptions, runTask, selectTaskLanes, validateTask } from '../lib/run.mjs';
 
 let redact = secretRedactor();
@@ -15,6 +16,7 @@ async function main() {
     'test-command': { type: 'string' }, 'test-timeout': { type: 'string' },
     'allow-no-tests': { type: 'boolean' }, 'allow-test-edits': { type: 'boolean' }, 'resume-dir': { type: 'string' },
     risk: { type: 'string' }, targets: { type: 'string', multiple: true },
+    escalate: { type: 'boolean' },
   } });
   const config = await readConfig(resolve(values.config ?? defaultConfig));
   redact = secretRedactor(process.env, config.lanes);
@@ -40,8 +42,8 @@ async function main() {
   await validateTask(task);
   const routing = await prepareRouting(config, values);
   if (!options.dryRun) await refreshLaunchQuota(config, routing);
-  const selection = selectTaskLanes(config, task, routing);
-  const result = selection.blocked ? selection : await runTask(config, task, options, routing, selection);
+  const result = await runWithEscalation({ config, task, options, routing, escalation: values.escalate === true || config.escalate === true,
+    runTaskFn: runTask, selectFn: selectTaskLanes, refreshFn: refreshLaunchQuota, log: (line) => console.error(redact(line)) });
   if (!result.blocked) return result.exitCode;
   console.error(redact(result.reason));
   if (result.next) console.error(`Tahmini en erken açılış: ${result.next}`);
