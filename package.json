@@ -12,5 +12,5 @@
     "zs-improve": "bin/zs-improve.mjs"
   },
   "engines": { "node": ">=24.14" },
-  "scripts": { "test": "node --test --test-isolation=none \"test/*.test.mjs\"" }
+  "scripts": { "test": "node --import ./test/setup-env.mjs --test --test-isolation=none \"test/*.test.mjs\"" }
 }
