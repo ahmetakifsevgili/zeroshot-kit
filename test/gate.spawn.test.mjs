@@ -59,7 +59,7 @@ test('test gate rejects failed commands and keeps a bounded Unicode-safe output 
 });
 
 test('test gate rejects a command that exceeds its deadline', async (t) => {
-  const result = await invoke(t, { config: { testCommand: `node -e "setTimeout(()=>{},15000)"`, timeoutSec: 0.2 } });
+  const result = await invoke(t, { config: { testCommand: `node -e "setTimeout(()=>{},3000)"`, timeoutSec: 0.2 } });
   assert.equal(result.signals.verdict, 'rejected');
   assert.match(result.diagnostic.message, /timed out after 0.2s/);
 });
@@ -112,7 +112,7 @@ test('test gate uses argv in an unconfigured folder and bypasses repository conf
 });
 
 test('test gate uses the argv timeout and rejects invalid argv with a verifier envelope', async (t) => {
-  const timedOut = await invoke(t, { args: ['--command', 'node -e "setTimeout(()=>{},15000)"', '--timeout', '0.2'] });
+  const timedOut = await invoke(t, { args: ['--command', 'node -e "setTimeout(()=>{},3000)"', '--timeout', '0.2'] });
   assert.equal(timedOut.signals.verdict, 'rejected');
   assert.match(timedOut.diagnostic.message, /timed out after 0.2s/);
 
