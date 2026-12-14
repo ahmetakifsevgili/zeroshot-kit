@@ -270,6 +270,8 @@ Gerçek (kuru olmayan) gönderimlerde kit, görev metninin ilk 300 karakteriyle 
 
 `--worktree` ile yapılan ön plan koşularında kit, gönderimden önce ve terminal sonuçtan sonra `--cwd` deposunun `git status --porcelain=v1 -uall` çıktısını ve `HEAD` değerini karşılaştırır. Koşu sırasında kaynak depoda değişiklik varsa `decision.json` içine `sourceGuard: { changed: true, files: [...] }` (en fazla 50 dosya) yazılır, sonuç `failed` olur, çıkış kodu `1` döner ve takım defterine `kaynak depo kirlendi` özetiyle başarısız olay yazılır. Durum okunamazsa `sourceGuard: { unavailable: true }` yazılır ve koşu etkilenmez. Bu kontrol gitignore ile dışlanan dosyaları ve koşu başlamadan önce zaten kirli olup koşu sırasında aynı satırı değişmeyen dosyaları görmez.
 
+Ayrık (`--detach --worktree`) koşularında başlangıç anlık görüntüsü `source-before.json` dosyasına yazılır. Koşu tamamlandıktan sonra `node bin/zs-run.mjs --config <config> --check-source <koşu-dizini>` ile kaynak depoyu denetleyin; değişiklikte `1`, temiz durumda `0`, görüntü eksik veya okunamazsa belirsiz sonucu için `3` döner.
+
 ## Codex çıkış kodu ara katmanı
 
 Windows'ta Codex'in unelevated sandbox'ı bazen bir komutu reddeder. Bu durumda Codex turu yine tamamlar (stdout'ta `turn.completed` olayı gelir) ama süreç çıkış kodu `1` ile kapanır. zeroshot bu durumu "turn tamamlandıktan sonra süreç kapatma hatası" sayıp denemeyi başarısız yapar. `zs-kit.config.json` içindeki `"codexExitShim": true` ayarı, zeroshot'un çağırdığı `codex` komutunu `shims/codex` altındaki ara katmanla değiştirir.
