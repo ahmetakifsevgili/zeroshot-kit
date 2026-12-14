@@ -16,6 +16,10 @@ node bin/zs-run.mjs --cwd D:\devhome\zeroshot\sandbox --input fixtures\input.jso
 
 `--escalate` ile başarısız ön plan koşusu daha güçlü yazar katmanında yeniden denenir; config içindeki `"escalate": true` aynı davranışı varsayılan yapar (varsayılan `false`). Yükseltme yalnızca gerçek `exitCode: 1` başarısızlığında, kuru veya ayrık koşu değilse yapılır. Her denemede başarısız yazar elenir ve yeni koşu/worktree başlatılır. Sıra `small` → `normal` → `critical` olur; en fazla iki yükseltme yapılır ve `critical` katmandan sonra durulur. Sonraki seçim kotaya takılırsa mevcut başarısızlık kodu korunur. Denemeler ilk koşu dizinindeki `escalation.json` dosyasına yazılır.
 
+## Öğrenme döngüsü
+
+`escalation.json` yazıldığında başarısızlıklar ve başarısızlıktan sonra başarılı olan yükseltmeler ortak beyine öğrenme adayı olarak gönderilir. Sabah raporu `## Öğrenme adayları (onayın bekleniyor)` bölümünde en fazla 10 adayı listeler. Sahip, `beyin.py learn --resolve distilled` ile dersi işler veya `beyin.py learn --resolve discarded` ile adayı eler. `ZS_BRAIN=off` kayıt ve listelemeyi kapatır; sabah raporu için `--no-brain` da beyin sorgusunu atlar.
+
 ## Risk ve kota seçimi
 
 `--risk small|normal|critical` görev riskini belirler. Basit işler için `small` önerilir. Bayrak verilmezse `normal` kullanılır. Hedefleri `--targets src/main.mjs --targets src/session.mjs` veya virgülle ayrılmış bir liste olarak ver. Dört veya daha fazla hedef ya da yol içinde `auth`, `payment`, `migration`, `schema`, `permissions`, `security`, `session` veya `billing` eşleşmesi riski her durumda `critical` yapar. Batch görevleri aynı alanları `risk` ve `targets` (dizi) olarak kabul eder. Hesaplanan sınıf karar dosyasında `risk` alanına yazılır. `change_loop.maxIterations` riske göre varsayılan olarak `small: 3`, `normal: 5`, `critical: 8` ayarlanır; `zs-kit.config.json` içindeki `maxIterations` (1..10 tam sayı) ile değiştirilebilir ve karar dosyasına `maxIterations` olarak yazılır. `acceptance` ve `code` inceleyicilerine kapsam dışı varsayımsal girdileri `Advisory` sayan ve önceki turda çözülen sabitleri tekrar etmeyen kapsam yönergesi eklenir.

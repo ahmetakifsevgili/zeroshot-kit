@@ -5,3 +5,6 @@ import { join } from 'node:path';
 if (!process.env.TEAM_LEDGER) {
   process.env.TEAM_LEDGER = join(tmpdir(), `zs-kit-test-ledger-${process.pid}.jsonl`);
 }
+
+// Tests must never write learning candidates to (or read context from) the real shared brain.
+process.env.ZS_BRAIN = 'off';
