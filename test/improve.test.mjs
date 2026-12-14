@@ -221,3 +221,103 @@ test('runImprove rejects on test regression and on golden failure', async () => 
     assert.ok(goldenFailResult.report.reasons.some((r) => r.includes('Altın görev setinde')));
   });
 });
+
+import { formatImproveReportMarkdown, parseTestCounts } from '../lib/improve.mjs';
+
+test('parseTestCounts returns null (unknown) when summary cannot be parsed', () => {
+  assert.deepEqual(parseTestCounts('all good', '', 0), { pass: null, fail: null, exitCode: 0 });
+  assert.deepEqual(parseTestCounts('boom', 'err', 1), { pass: null, fail: null, exitCode: 1 });
+});
+
+test('runImprove refuses with exit 2 (baseline kirmizi) when baseline fails and isolates baseline in detached worktree', async () => {
+  await withTempDir(async (dir) => {
+    const targetDir = join(dir, 'zeroshot-kit');
+    const proposalPath = join(dir, 'proposal.json');
+    await writeFile(proposalPath, JSON.stringify({ task: 'Improve bar' }), 'utf8');
+
+    const gitCalls = [];
+    const testCwds = [];
+    let zsCalled = false;
+
+    const result = await runImprove(
+      makeConfig(targetDir),
+      { proposal: proposalPath, target: targetDir },
+      {
+        runsRoot: join(dir, 'runs'),
+        archivePath: join(dir, 'runs', 'archive.jsonl'),
+        env: { TEAM_LEDGER: join(dir, 'ledger.jsonl') },
+        runGit: makeGitMock({ calls: gitCalls }),
+        runTests: async (_cmd, cwd) => {
+          testCwds.push(cwd);
+          return { pass: 5, fail: 1, exitCode: 1 };
+        },
+        runZeroshot: async () => {
+          zsCalled = true;
+          return { exitCode: 0 };
+        },
+      },
+    );
+
+    assert.equal(result.exitCode, 2);
+    assert.equal(result.reason, 'baseline kirmizi');
+    assert.equal(zsCalled, false);
+    assert.equal(testCwds.length, 1);
+    assert.notEqual(testCwds[0], targetDir);
+    assert.ok(gitCalls.some((c) => c.args[0] === 'worktree' && c.args[1] === 'add' && c.args[2] === '--detach'));
+    assert.ok(gitCalls.some((c) => c.args[0] === 'worktree' && c.args[1] === 'remove' && c.args[2] === '--force'));
+  });
+});
+
+test('runImprove rejects when test counts are unknown (null)', async () => {
+  await withTempDir(async (dir) => {
+    const targetDir = join(dir, 'zeroshot-kit');
+    const proposalPath = join(dir, 'proposal.json');
+    await writeFile(proposalPath, JSON.stringify({ task: 'Improve baz' }), 'utf8');
+
+    const result = await runImprove(
+      makeConfig(targetDir),
+      { proposal: proposalPath, target: targetDir },
+      {
+        runsRoot: join(dir, 'runs'),
+        archivePath: join(dir, 'runs', 'archive.jsonl'),
+        env: { TEAM_LEDGER: join(dir, 'ledger.jsonl') },
+        runGit: makeGitMock(),
+        runTests: async () => ({ pass: null, fail: null, exitCode: 0 }),
+        prepareRoute: async () => ({ observedAt: new Date().toISOString(), quota: {} }),
+        selectLanes: () => ({ workers: ['agy-neon'], reviewers: ['codex-sol'], reason: 'mock' }),
+        runZeroshot: async () => ({ exitCode: 0, worktreePath: join(dir, 'wt-1'), branch: 'zs/b1' }),
+        runGoldenTests: async (_wt, _cfg, opts) => ({
+          exitCode: 0,
+          report: {
+            verdict: 'pass',
+            tasks: (opts.ids ?? []).map((id) => ({ id, critical: true, passK: true, passed: true })),
+          },
+        }),
+      },
+    );
+
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.report.verdict, 'rejected');
+    assert.ok(result.report.reasons.some((r) => r.includes('unknown')));
+  });
+});
+
+test('formatImproveReportMarkdown quotes PowerShell and bash commands safely without newlines', () => {
+  const md = formatImproveReportMarkdown({
+    verdict: 'candidate',
+    target: "C:\\repo\\it's here",
+    proposal_id: 'P-99',
+    base_sha: 'abc1234',
+    branch: 'zs/p99',
+    worktree: "C:\\wt\\it's here",
+    ts: '2026-12-14T00:00:00.000Z',
+    title: "Fix $(whoami) `id` 'single' \"double\"\nnextline",
+    tests_before: { pass: 1, fail: 0, exitCode: 0 },
+    tests_after: { pass: 2, fail: 0, exitCode: 0 },
+  });
+
+  // PowerShell single-quote escaping: embedded ' doubled, newlines stripped
+  assert.ok(md.includes("git -C 'C:\\wt\\it''s here' commit -m 'Fix $(whoami) `id` ''single'' \"double\" nextline'"));
+  // Bash single-quote escaping: embedded ' escaped as '\''
+  assert.ok(md.includes("git -C 'C:\\wt\\it'\\''s here' commit -m 'Fix $(whoami) `id` '\\''single'\\'' \"double\" nextline'"));
+});

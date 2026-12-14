@@ -120,3 +120,20 @@ test('a HEAD that cannot be read is treated as unavailable', async (t) => {
   assert.equal(result.exitCode, 0);
   assert.deepEqual(decision.sourceGuard, { unavailable: true });
 });
+
+test('sourceChanges detects content changes in already-modified tracked diff and untracked files', () => {
+  const before = {
+    head: 'aaaaaaa1',
+    entries: [' M src/a.mjs', '?? new.txt'],
+    diffHash: 'hash1',
+    untrackedHashes: { 'new.txt': 'uhash1' },
+  };
+  assert.deepEqual(
+    sourceChanges(before, { ...before, diffHash: 'hash2' }),
+    { changed: true, files: ['tracked diff'] },
+  );
+  assert.deepEqual(
+    sourceChanges(before, { ...before, untrackedHashes: { 'new.txt': 'uhash2' } }),
+    { changed: true, files: ['new.txt'] },
+  );
+});
