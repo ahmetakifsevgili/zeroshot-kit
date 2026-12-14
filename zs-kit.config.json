@@ -1,4 +1,5 @@
 {
+  "councilChair": "claude-sonnet",
   "zeroshotCmd": "D:/devhome/zeroshot/node_modules/.bin/zeroshot.cmd",
   "zeroshotConfigDir": "D:/devhome/zeroshot/config",
   "zeroshotStateDir": "D:/devhome/zeroshot/state",

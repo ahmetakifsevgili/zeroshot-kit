@@ -209,3 +209,18 @@ node bin/team.mjs status --md status.md
 ```
 
 Varsayılan çıktı önce açık işleri, ardından onay bekleyenleri (`input_required` + `needs`), sonra seçili pencere (varsayılan 24 saat) içinde biten/başarısız işleri, en sonda ihlal ve geçersiz satır sayılarını kısa Türkçe metin olarak gösterir. `--json` `{ tasks, invalid, violations }` nesnesini yazar, `--md <dosya>` aynı özeti telefonda okunacak Markdown olarak kaydeder. Bilinmeyen komut kullanım bilgisini yazıp çıkış kodu `2` ile sonlanır.
+
+
+## Konsey
+
+Yüksek riskli kararlar (`--risk critical`), açık istek (`--explicit`) veya anlaşmazlık durumlarında çok modelli konsey çalıştırır.
+
+```bash
+zs-council --question "Canlı ortama geçiş yapılsın mı?" --risk critical
+zs-council --question @soru.md --evidence rapor.md --members claude-opus,codex-sol,agy-neon --chair claude-opus
+zs-council --question "Mimari değişikliği" --explicit --dry-run
+```
+
+- **3 Aşamalı Süreç:** (1) Bağımsız görüşler, (2) Anonim eleştiri (`Gorus A/B/C`, lane/model/sağlayıcı adları gizlenir), (3) Başkan sentezi (karar, gerekçe, **Muhalefet serhi**, güven, kill criteria).
+- **Yeter Sayı (Quorum):** En az 2 farklı model ailesinden `status=OK` kota satırına sahip üye gerekir; aksi halde `insufficient_quorum` döner.
+- **Çıktılar:** `question.md`, `round1/<üye>.md`, `round2/<üye>.md`, `synthesis.md`, `council.json` ve en iyi çaba (best-effort) `TEAM_LEDGER` olayları.
