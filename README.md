@@ -224,3 +224,17 @@ zs-council --question "Mimari değişikliği" --explicit --dry-run
 - **3 Aşamalı Süreç:** (1) Bağımsız görüşler, (2) Anonim eleştiri (`Gorus A/B/C`, lane/model/sağlayıcı adları gizlenir), (3) Başkan sentezi (karar, gerekçe, **Muhalefet serhi**, güven, kill criteria).
 - **Yeter Sayı (Quorum):** En az 2 farklı model ailesinden `status=OK` kota satırına sahip üye gerekir; aksi halde `insufficient_quorum` döner.
 - **Çıktılar:** `question.md`, `round1/<üye>.md`, `round2/<üye>.md`, `synthesis.md`, `council.json` ve en iyi çaba (best-effort) `TEAM_LEDGER` olayları.
+
+## Kontrollu kendini gelistirme
+
+`zs-improve` aracı, `zs-kit.config.json` içindeki `improveTargets` listesinde yer alan kit depoları (`zeroshot-kit`, `agent-kit`) üzerinde sahip onaylı önerileri kontrollü biçimde dener; **hiçbir zaman otomatik birleştirme (`git merge`) veya `git push` yapmaz**.
+
+1. Hedef deponun temiz bir git çalışma ağacına sahip olduğunu doğrular ve başlangıç test sayılarını (`baseline`) kaydeder.
+2. Öneriyi `risk: critical` ve izole `worktree` ile `zeroshot` akışından geçirir.
+3. Üretilen `worktree` içinde hedefin kendi testlerini ve (`zeroshot-kit` için) altın görev setini (`golden`) `worktree` koduyla çalıştırır.
+4. Testlerde gerileme yoksa, sıfır hata varsa ve kritik altın görevlerde `pass^k = 1` sağlandıysa dalı `candidate` olarak bırakır, `runs/improve-<ts>/report.md` ve `report.json` yazar; aksi halde `rejected` olarak işaretler.
+5. Her denemeyi `runs/improve-archive.jsonl` dosyasına ve olayları `TEAM_LEDGER` defterine (`source: improve`) kaydeder.
+
+```bash
+node bin/zs-improve.mjs --proposal proposal.json --target D:\devhome\zeroshot-kit --golden num-clamp,fix-duration --golden-repeat 1
+```
