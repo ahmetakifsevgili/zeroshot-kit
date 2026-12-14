@@ -76,7 +76,7 @@ async function main() {
 
   let quotaRows;
   try {
-    quotaRows = await readQuota({ quotaCmd: config.quotaCmd, timeoutMs: config.quotaTimeoutMs });
+    quotaRows = await readQuota({ quotaCmd: config.quotaCmd, timeoutMs: config.quotaTimeoutMs, cacheSec: config.quotaCacheSec });
   } catch {
     quotaRows = undefined;
   }
