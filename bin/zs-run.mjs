@@ -16,6 +16,7 @@ async function main() {
     'test-command': { type: 'string' }, 'test-timeout': { type: 'string' },
     'allow-no-tests': { type: 'boolean' }, 'allow-test-edits': { type: 'boolean' }, 'resume-dir': { type: 'string' },
     risk: { type: 'string' }, targets: { type: 'string', multiple: true },
+    'allowed-paths': { type: 'string', multiple: true },
     escalate: { type: 'boolean' },
   } });
   const config = await readConfig(resolve(values.config ?? defaultConfig));
@@ -30,13 +31,14 @@ async function main() {
   }
   const options = runOptions(values);
   if (!values.cwd || !values.input || values.title === '') {
-    throw new Error('Kullanım: node bin/zs-run.mjs --cwd <repo> --input <input.json> [--risk small|normal|critical] [--targets <yol>] [--dry-run] [--config <path>] [--test-command <komut> [--test-timeout <sn>]]');
+    throw new Error('Kullanım: node bin/zs-run.mjs --cwd <repo> --input <input.json> [--risk small|normal|critical] [--targets <yol>] [--allowed-paths <glob>] [--dry-run] [--config <path>] [--test-command <komut> [--test-timeout <sn>]]');
   }
   const task = {
     cwd: resolve(values.cwd), input: resolve(values.input), title: values.title ?? 'software-change',
     testCommand: values['test-command'], testTimeout: values['test-timeout'],
     allowNoTests: values['allow-no-tests'],
     allowTestEdits: values['allow-test-edits'],
+    allowedPaths: values['allowed-paths']?.flatMap((value) => value.split(',').map((pattern) => pattern.trim())),
     risk: values.risk, targets: values.targets?.flatMap((value) => value.split(',').map((target) => target.trim())),
   };
   await validateTask(task);

@@ -28,6 +28,7 @@ async function main() {
         testTimeout: raw?.testTimeout,
         allowNoTests: raw?.allowNoTests,
         allowTestEdits: raw?.allowTestEdits,
+        allowedPaths: raw?.allowedPaths,
         risk: raw?.risk,
         targets: raw?.targets,
       };
