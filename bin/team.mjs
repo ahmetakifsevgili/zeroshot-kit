@@ -9,7 +9,7 @@ import {
   foldTasks, formatStatusMarkdown, formatStatusText, ledgerPath, parseSince, readEvents, SOURCES, STATES,
 } from '../lib/ledger.mjs';
 
-const USAGE = 'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>] | node bin/team.mjs morning [--ledger <path>] [--vault <dir>] [--runs <dir>] [--out <file>] [--since <ISO|Nh|Nd>] [--quota] [--now <ISO>]';
+const USAGE = 'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>] | node bin/team.mjs morning [--ledger <path>] [--vault <dir>] [--runs <dir>] [--out <file>] [--since <ISO|Nh|Nd>] [--quota] [--no-brain] [--now <ISO>]';
 
 class UsageError extends Error {}
 
@@ -98,6 +98,7 @@ export async function runMorningCommand(args, write = (text) => process.stdout.w
       options: {
         ledger: { type: 'string' }, vault: { type: 'string' }, runs: { type: 'string' },
         out: { type: 'string' }, since: { type: 'string' }, quota: { type: 'boolean' }, now: { type: 'string' },
+        'no-brain': { type: 'boolean' },
       },
     }));
   } catch (error) { throw new UsageError(error.message); }
@@ -112,6 +113,7 @@ export async function runMorningCommand(args, write = (text) => process.stdout.w
       runs: values.runs ? resolve(values.runs) : resolve(repoRoot, 'runs'),
       out: values.out ? resolve(values.out) : null, since: values.since ?? '24h',
       quota: values.quota, now,
+      noBrain: values['no-brain'],
       quotaReader: async () => readQuota(await readConfig(defaultConfig)),
     });
     write(`${result.out}\n`);
