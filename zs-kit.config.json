@@ -11,6 +11,10 @@
   "quotaCmd": "C:/Users/ahmet/AppData/Local/Programs/CodexBar/quota-live.cmd",
   "quotaTimeoutMs": 125000,
   "postmortem": false,
+  "improveTargets": [
+    "D:\\devhome\\zeroshot-kit",
+    "D:\\devhome\\agent-kit"
+  ],
   "controller": "contained",
   "workerPolicy": "subscription-first",
   "reviewerPolicy": "subscription-only",
