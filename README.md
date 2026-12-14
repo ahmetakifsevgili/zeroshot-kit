@@ -175,3 +175,21 @@ Canlı koşuda **geçti (`pass`, çıkış kodu `0`)** yalnız şu dört koşul 
 - Test kapısı doğrulanır: başlangıç `test/num.test.mjs` dosyasının tüm satırları sırasıyla korunmuştur (append-only).
 
 Koşullardan biri sağlanmazsa çıkış kodu `1`, kurulum veya kullanım hatasında `2` olur.
+
+## Takim defteri (team-event/1)
+
+Tüm gerçek `zs-run`, `zs-batch` ve `zs-accept` koşuları ortak `team-event/1` sözleşmesine (`docs/CONTRACT.md`) uygun olayları yalnızca sona eklenen JSONL olay defterine yazar. Kuru koşular (`--dry-run`) deftere yazmaz; deftere yazma hatası hiçbir zaman ana koşunun davranışını veya çıkış kodunu değiştirmez.
+
+- **Defter yolu:** Ortam değişkeni `TEAM_LEDGER` (varsayılan `D:\devhome\team-ledger\events.jsonl`). Yazmayı kapatmak için `TEAM_LEDGER=off` verilir.
+- **İş kimliği:** `TEAM_TASK_ID` verilmezse `T-YYYYMMDD-HHMMSS-xxxx` biçiminde üretilir ve `decision.json` içinde `teamTaskId` olarak saklanır. `zs-batch` üst iş kimliğini alt görevlere `TEAM_PARENT_ID` ile aktarır.
+- **Durum sorgulama:**
+
+```powershell
+node bin/team.mjs status
+node bin/team.mjs status --ledger D:\devhome\team-ledger\events.jsonl --since 24h
+node bin/team.mjs status --state input_required --source zeroshot
+node bin/team.mjs status --json
+node bin/team.mjs status --md status.md
+```
+
+Varsayılan çıktı önce açık işleri, ardından onay bekleyenleri (`input_required` + `needs`), sonra seçili pencere (varsayılan 24 saat) içinde biten/başarısız işleri, en sonda ihlal ve geçersiz satır sayılarını kısa Türkçe metin olarak gösterir. `--json` `{ tasks, invalid, violations }` nesnesini yazar, `--md <dosya>` aynı özeti telefonda okunacak Markdown olarak kaydeder. Bilinmeyen komut kullanım bilgisini yazıp çıkış kodu `2` ile sonlanır.

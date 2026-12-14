@@ -1,0 +1,106 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import {
+  foldTasks, formatStatusMarkdown, formatStatusText, ledgerPath, parseSince, readEvents, SOURCES, STATES,
+} from '../lib/ledger.mjs';
+
+const USAGE = 'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>]';
+
+class UsageError extends Error {}
+
+async function runStatus(args) {
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        ledger: { type: 'string' },
+        json: { type: 'boolean' },
+        md: { type: 'string' },
+        state: { type: 'string' },
+        since: { type: 'string' },
+        source: { type: 'string' },
+      },
+    }));
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+
+  if (positionals.length > 0) {
+    throw new UsageError(`Bilinmeyen argüman: ${positionals.join(' ')}`);
+  }
+  if (values.state !== undefined && !STATES.has(values.state)) {
+    throw new UsageError(`Geçersiz --state: ${values.state}`);
+  }
+  if (values.source !== undefined && !SOURCES.has(values.source)) {
+    throw new UsageError(`Geçersiz --source: ${values.source}`);
+  }
+
+  const now = new Date();
+  let sinceDate = null;
+  if (values.since !== undefined) {
+    try {
+      sinceDate = parseSince(values.since, now);
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+  }
+
+  const targetPath = values.ledger ? resolve(values.ledger) : ledgerPath(process.env);
+  const { events, invalid } = targetPath ? await readEvents(targetPath) : { events: [], invalid: 0 };
+  let tasks = foldTasks(events);
+
+  if (values.state !== undefined) {
+    tasks = tasks.filter((t) => t.state === values.state);
+  }
+  if (values.source !== undefined) {
+    tasks = tasks.filter((t) => t.source === values.source);
+  }
+  if (sinceDate !== null) {
+    const sinceMs = sinceDate.getTime();
+    tasks = tasks.filter((t) => Date.parse(t.last_ts) >= sinceMs);
+  }
+
+  const violations = tasks.flatMap((t) => t.violations.map((message) => ({ task_id: t.task_id, message })));
+  const windowStartMs = sinceDate ? sinceDate.getTime() : now.getTime() - 24 * 3_600_000;
+  const windowLabel = values.since ?? '24s';
+
+  if (values.md) {
+    const mdPath = resolve(values.md);
+    await mkdir(dirname(mdPath), { recursive: true });
+    const markdown = formatStatusMarkdown({ tasks, invalid, violations, windowStartMs, windowLabel });
+    await writeFile(mdPath, markdown, 'utf8');
+  }
+
+  if (values.json) {
+    process.stdout.write(`${JSON.stringify({ tasks, invalid, violations }, null, 2)}\n`);
+  } else {
+    process.stdout.write(formatStatusText({ tasks, invalid, violations, windowStartMs, windowLabel }));
+  }
+
+  return 0;
+}
+
+async function main() {
+  const [command, ...rest] = process.argv.slice(2);
+  if (command !== 'status') {
+    console.error(USAGE);
+    return 2;
+  }
+  return runStatus(rest);
+}
+
+try {
+  process.exitCode = await main();
+} catch (error) {
+  console.error(`team: ${error.message}`);
+  if (error instanceof UsageError) {
+    console.error(USAGE);
+    process.exitCode = 2;
+  } else {
+    process.exitCode = 1;
+  }
+}
