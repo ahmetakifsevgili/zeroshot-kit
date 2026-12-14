@@ -105,19 +105,21 @@ test('a worker write outside the worktree fails the run and names the touched fi
   assert.ok(errors.mock.calls.some(({ arguments: [message] }) => String(message).includes('outside.txt')));
 });
 
-test('an unreadable source repository only warns and keeps the run result', async (t) => {
+test('an unreadable source repository makes the guarded run uncertain', async (t) => {
   const errors = t.mock.method(console, 'error', () => {});
   const { result, decision } = await runWorktree(t, { head: 'a'.repeat(40), status: '', failStatus: true });
-  assert.equal(result.exitCode, 0);
+  // audit 2026-12-14: an unavailable source snapshot now makes a guarded run 'uncertain' with non-zero exit
+  assert.equal(result.exitCode, 1);
   assert.deepEqual(decision.sourceGuard, { unavailable: true });
-  assert.equal(decision.terminalResult.status, 'succeeded');
-  assert.ok(errors.mock.calls.some(({ arguments: [message] }) => String(message).includes('uyarı')));
+  assert.equal(decision.terminalResult.status, 'uncertain');
+  assert.ok(errors.mock.calls.some(({ arguments: [message] }) => String(message).includes('belirsiz')));
 });
 
 test('a HEAD that cannot be read is treated as unavailable', async (t) => {
   t.mock.method(console, 'error', () => {});
   const { result, decision } = await runWorktree(t, { head: '', status: '', failRevParse: true });
-  assert.equal(result.exitCode, 0);
+  // audit 2026-12-14: an unavailable source snapshot now makes a guarded run 'uncertain' with non-zero exit
+  assert.equal(result.exitCode, 1);
   assert.deepEqual(decision.sourceGuard, { unavailable: true });
 });
 

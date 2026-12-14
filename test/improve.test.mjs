@@ -130,7 +130,11 @@ test('runImprove candidate path writes report, archive, ledger, and never merges
           exitCode: 0,
           report: {
             verdict: 'pass',
-            tasks: [{ id: 'num-clamp', critical: true, passK: 1, passed: true }],
+            // audit 2026-12-14: every critical manifest task (num-clamp, fix-duration) must report pass^k
+            tasks: [
+              { id: 'num-clamp', critical: true, passK: 1, passed: true },
+              { id: 'fix-duration', critical: true, passK: 1, passed: true },
+            ],
           },
         }),
       },
@@ -141,7 +145,8 @@ test('runImprove candidate path writes report, archive, ledger, and never merges
     assertNeverMerged(gitCalls);
 
     const reportMd = await readFile(join(result.reportDir, 'report.md'), 'utf8');
-    assert.match(reportMd, /git -C .* merge --no-ff zs\/improve-p001/);
+    // audit 2026-12-14: merge branch is shell-quoted in the report
+    assert.match(reportMd, /git -C .* merge --no-ff 'zs\/improve-p001'/);
 
     const archiveRaw = await readFile(archivePath, 'utf8');
     const archiveLines = archiveRaw.trim().split('\n').map((l) => JSON.parse(l));
