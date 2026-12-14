@@ -1,0 +1,3 @@
+{
+  "task": "In src/text.mjs add and export slugify(text): converts text to lower-case, maps Turkish letters (ç->c, ğ->g, ı->i, İ->i, ö->o, ş->s, ü->u and their uppercase equivalents), replaces runs of non-[a-z0-9] characters with a single '-', removes leading and trailing '-', and throws TypeError if text is not a string. Keep existing exports working. Add tests for slugify to test/text.test.mjs (append only). Run the tests: npm test."
+}

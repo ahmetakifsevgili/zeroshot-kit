@@ -1,0 +1,3 @@
+{
+  "task": "In src/num.mjs add and export clamp(value, min, max): returns min if value < min, max if value > max, otherwise value; throws RangeError if min > max; throws TypeError if any argument is not a finite number. Add tests for clamp to test/num.test.mjs (append only). Run the tests: npm test."
+}
