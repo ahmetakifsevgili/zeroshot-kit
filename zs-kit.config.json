@@ -10,6 +10,7 @@
   ],
   "quotaCmd": "C:/Users/ahmet/AppData/Local/Programs/CodexBar/quota-live.cmd",
   "quotaTimeoutMs": 125000,
+  "quotaCacheSec": 90,
   "postmortem": false,
   "improveTargets": [
     "D:\\devhome\\zeroshot-kit",
