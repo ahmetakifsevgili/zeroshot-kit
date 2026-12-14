@@ -250,3 +250,12 @@ Gerçek (kuru olmayan) gönderimlerde kit, görev metninin ilk 300 karakteriyle 
 ## Kaynak depo koruması
 
 `--worktree` ile yapılan ön plan koşularında kit, gönderimden önce ve terminal sonuçtan sonra `--cwd` deposunun `git status --porcelain=v1 -uall` çıktısını ve `HEAD` değerini karşılaştırır. Koşu sırasında kaynak depoda değişiklik varsa `decision.json` içine `sourceGuard: { changed: true, files: [...] }` (en fazla 50 dosya) yazılır, sonuç `failed` olur, çıkış kodu `1` döner ve takım defterine `kaynak depo kirlendi` özetiyle başarısız olay yazılır. Durum okunamazsa `sourceGuard: { unavailable: true }` yazılır ve koşu etkilenmez. Bu kontrol gitignore ile dışlanan dosyaları ve koşu başlamadan önce zaten kirli olup koşu sırasında aynı satırı değişmeyen dosyaları görmez.
+
+## Codex çıkış kodu ara katmanı
+
+Windows'ta Codex'in unelevated sandbox'ı bazen bir komutu reddeder. Bu durumda Codex turu yine tamamlar (stdout'ta `turn.completed` olayı gelir) ama süreç çıkış kodu `1` ile kapanır. zeroshot bu durumu "turn tamamlandıktan sonra süreç kapatma hatası" sayıp denemeyi başarısız yapar. `zs-kit.config.json` içindeki `"codexExitShim": true` ayarı, zeroshot'un çağırdığı `codex` komutunu `shims/codex` altındaki ara katmanla değiştirir.
+
+- `lib/codex-shim.mjs` gerçek Codex'i aynı argümanlarla çalıştırır, stdout'u bayt bayt ve sırayla aktarır, stderr'i olduğu gibi bırakır.
+- Çıkış kodu sıfır değilse ve son tur olayı `turn.completed` ise, ara katman stderr'e `zs-codex-shim: codex exited <kod> after turn.completed; reporting 0` satırını yazar ve `0` döner. Diğer tüm durumlarda çıkış kodu olduğu gibi geçer; sinyalle kapanan süreç `1` olur.
+- Gerçek Codex `ZS_CODEX_REAL` ortam değişkeniyle (`.js` girişi ya da çalıştırılabilir dosya) belirtilebilir. Verilmezse `PATH` üzerinde ara katmanın kendi klasörü atlanarak `codex.cmd` aranır.
+- Kapatmak için `zs-kit.config.json` içinde `"codexExitShim": false` yazın ya da satırı silin (varsayılan `false`). Bu durumda zeroshot ortamının `PATH` değerine ara katman eklenmez.
