@@ -1,0 +1,3 @@
+#!/bin/sh
+# zeroshot Codex exit-code shim (see README). Forwards every argument to lib/codex-shim.mjs.
+exec node "$(dirname "$0")/../../lib/codex-shim.mjs" "$@"
