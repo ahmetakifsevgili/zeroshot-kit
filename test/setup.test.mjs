@@ -119,7 +119,7 @@ test('zs-setup rejects a failing command, a timeout and a bad link', (t) => {
   const failed = invoke(['--command', 'node -e "console.error(1);process.exitCode=5"'], worktree);
   assert.equal(failed.signals.verdict, 'rejected');
   assert.match(failed.diagnostic.message, /^\[setup\].*exit code: 5/);
-  const timedOut = invoke(['--command', 'node -e "setTimeout(()=>{},15000)"', '--timeout', '0.2'], worktree);
+  const timedOut = invoke(['--command', 'node -e "setTimeout(()=>{},3000)"', '--timeout', '0.2'], worktree);
   assert.equal(timedOut.signals.verdict, 'rejected');
   assert.match(timedOut.diagnostic.message, /timed out after 0.2s/);
   const badLink = invoke(['--link', 'missing', '--source-root', source], worktree);
