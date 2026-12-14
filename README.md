@@ -155,3 +155,23 @@ KORUNDU   | run_02def | durum=succeeded | teslim=none | yaş=2g | temiz | teslim
 KORUNDU   | run_03ghi | durum=failed | teslim=push(itildi) | yaş=5g | temiz | koşu başarısız
 Toplam: 3, Silinebilir: 1, Korunan: 2
 ```
+
+## Kabul testi
+
+Uçtan uca kabul testi, sabit bir örnek görev (`fixtures/acceptance/task.json`) üzerinde kota okuma, şerit seçimi, Zeroshot yazarı, test kapısı ve inceleyici zincirini sınar; ardından sonucu yazarın hiç görmediği gizli kontrolle (`fixtures/acceptance/hidden-check.mjs`) değerlendirir.
+
+```powershell
+node bin/zs-accept.mjs
+node bin/zs-accept.mjs --dry-run
+node bin/zs-accept.mjs --keep
+```
+
+Komut, `fixtures/acceptance/seed/` projesini sistem geçici dizininde yeni bir git deposuna kopyalar, `--risk small --worktree` ile tekil koşu akışını çalıştırır ve raporu `runs/accept-<UTC zaman damgası>/report.json` ile `report.md` dosyalarına yazar. Varsayılan olarak geçici depo rapor sonrası silinir (`--keep` ile korunur). `--dry-run` model çağırmadan planı oluşturur ve planlama başarılıysa `dry-run` sonucuyla `0` döner.
+
+Canlı koşuda **geçti (`pass`, çıkış kodu `0`)** yalnız şu dört koşul birlikte sağlandığında verilir:
+- Zeroshot koşusu `succeeded` durumuyla tamamlanır.
+- Sonuç çalışma ağacında görünür test komutu (`npm test`) `0` çıkış koduyla geçer.
+- Gizli kontrol (`hidden-check.mjs`) sıfır hatayla geçer.
+- Test kapısı doğrulanır: başlangıç `test/num.test.mjs` dosyasının tüm satırları sırasıyla korunmuştur (append-only).
+
+Koşullardan biri sağlanmazsa çıkış kodu `1`, kurulum veya kullanım hatasında `2` olur.
