@@ -176,6 +176,22 @@ Canlı koşuda **geçti (`pass`, çıkış kodu `0`)** yalnız şu dört koşul 
 
 Koşullardan biri sağlanmazsa çıkış kodu `1`, kurulum veya kullanım hatasında `2` olur.
 
+## Altin gorev seti
+
+Altın görev seti (`fixtures/golden/manifest.json`), birden çok sabit görevi `pass^k` ölçütüyle tekrarlı olarak sınar. Her görev (`num-clamp`, `text-slug`, `fix-duration`) kabul testiyle aynı düzendedir (`seed/`, `task.json`, `hidden-check.mjs`, `reference/`). Her deneme yeni bir geçici git deposunda mevcut kabul testi akışı (`lib/accept.mjs`) üzerinden yürütülür.
+
+```powershell
+node bin/zs-golden.mjs
+node bin/zs-golden.mjs --ids num-clamp,fix-duration --repeat 3 --risk small
+node bin/zs-golden.mjs --dry-run
+node bin/zs-golden.mjs --keep --config zs-kit.config.json
+```
+
+- **pass^k kuralı:** Bir görevin `pass^k` sonucunu geçmesi için tüm `repeat` (varsayılan `3`) denemesinin geçmesi gerekir; altyapı hataları başarısız deneme sayılır.
+- **Genel sonuç:** Yalnızca tüm kritik (`critical: true`) görevler tüm denemelerden geçtiğinde ve manifest eşiği (varsayılan kritik için `1.0`, diğer görevler raporlanır) sağlandığında `pass` (çıkış kodu `0`) verilir. Başarısızlıkta `1`, kurulum veya kullanım hatasında `2` döner.
+- **Raporlama:** Sonuçlar `runs/golden-<UTC zaman damgası>/report.json` ve Türkçe özet tablo içeren `report.md` (`Görev | Kritik | Deneme | Geçen | pass^k | Tur | Süre (sn) | Token`) dosyalarına yazılır.
+- **Takım defteri:** Canlı koşular `source: "accept"`, `title: "golden set"` üst görevi ve her deneme için `TEAM_PARENT_ID` ile bağlı alt görev olayları yazar; defter hataları sonucu etkilemez.
+
 ## Takim defteri (team-event/1)
 
 Tüm gerçek `zs-run`, `zs-batch` ve `zs-accept` koşuları ortak `team-event/1` sözleşmesine (`docs/CONTRACT.md`) uygun olayları yalnızca sona eklenen JSONL olay defterine yazar. Kuru koşular (`--dry-run`) deftere yazmaz; deftere yazma hatası hiçbir zaman ana koşunun davranışını veya çıkış kodunu değiştirmez.

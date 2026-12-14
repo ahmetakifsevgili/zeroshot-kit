@@ -1,0 +1,20 @@
+[
+  {
+    "id": "num-clamp",
+    "title": "Add clamp to src/num.mjs",
+    "critical": true,
+    "risk": "small"
+  },
+  {
+    "id": "text-slug",
+    "title": "Implement slugify in src/text.mjs",
+    "critical": false,
+    "risk": "small"
+  },
+  {
+    "id": "fix-duration",
+    "title": "Fix parseDuration in src/duration.mjs",
+    "critical": true,
+    "risk": "small"
+  }
+]

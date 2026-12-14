@@ -377,3 +377,83 @@ test('runAcceptance records structured failure reports when candidate throws nul
     assert.equal(await exists(result.reportMdPath), true);
   }
 });
+
+test('hidden-check rejects clamp implementations that do not throw TypeError for all Infinity bounds', async (t) => {
+  const infBugDir = await tempRoot(t);
+  await mkdir(join(infBugDir, 'src'), { recursive: true });
+  await writeFile(join(infBugDir, 'src', 'num.mjs'), [
+    'export function add(a, b) { return a + b; }',
+    'export function clamp(value, min, max) {',
+    '  if (typeof value !== "number" || typeof min !== "number" || typeof max !== "number" || Number.isNaN(value) || Number.isNaN(min) || Number.isNaN(max)) {',
+    '    throw new TypeError("not a number");',
+    '  }',
+    '  if (min > max) throw new RangeError("bad range");',
+    '  return value < min ? min : value > max ? max : value;',
+    '}',
+  ].join('\n'), 'utf8');
+
+  const result = await hiddenCheck(infBugDir);
+  assert.equal(result.ok, false);
+  for (const label of ['Infinity value', '-Infinity value', 'Infinity min', '-Infinity min', 'Infinity max', '-Infinity max']) {
+    assert.ok(
+      result.failures.some((msg) => msg.includes(label)),
+      `Expected failure for ${label}, got: ${result.failures.join('; ')}`,
+    );
+  }
+});
+
+test('runAcceptance produces structured fail report when injected hiddenCheck throws a non-Error value', async (t) => {
+  const scratch = await tempRoot(t);
+  const runsRoot = join(scratch, 'runs');
+  const tempBaseDir = join(scratch, 'tmp');
+  const candidateDir = join(scratch, 'candidate');
+  await mkdir(tempBaseDir, { recursive: true });
+  await cp(seedDir, candidateDir, { recursive: true });
+  await copyFile(join(referenceDir, 'src', 'num.mjs'), join(candidateDir, 'src', 'num.mjs'));
+
+  const result = await runAcceptance(config, { dryRun: false, keep: false }, {
+    route: async () => ({ env, redact: (text) => text, quota: {}, now: new Date('2026-12-14T04:10:00.000Z'), clock: () => new Date('2026-12-14T04:10:00.000Z') }),
+    refresh: async () => {},
+    select: () => sampleSelection,
+    submit: async () => ({
+      exitCode: 0,
+      runId: 'non-error-throw-run',
+      runDir: null,
+      terminalResult: { status: 'succeeded' },
+      worktreePath: candidateDir,
+    }),
+    runVisibleTests: async () => ({ exitCode: 0, timedOut: false, ok: true, output: '' }),
+    hiddenCheck: async () => { throw 'raw-non-error-failure'; },
+    clock: () => new Date('2026-12-14T04:10:00.000Z'),
+    runsRoot,
+    tempBaseDir,
+    env,
+  });
+
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.report.verdict, 'fail');
+  assert.equal(result.report.hiddenCheck.ok, false);
+  assert.ok(result.report.hiddenCheckFailures.some((msg) => msg.includes('raw-non-error-failure')));
+  assert.equal(await exists(result.reportJsonPath), true);
+  assert.equal(await exists(result.reportMdPath), true);
+});
+
+test('bin/zs-accept.mjs exits 2 on temp-dir setup errors', async (t) => {
+  const scratch = await tempRoot(t);
+  const blockingFile = join(scratch, 'not-a-dir');
+  await writeFile(blockingFile, 'blocking file\n', 'utf8');
+  const binPath = fileURLToPath(new URL('../bin/zs-accept.mjs', import.meta.url));
+  const { spawn } = await import('node:child_process');
+
+  const exitCode = await new Promise((resolveExit, rejectExit) => {
+    const child = spawn(process.execPath, [binPath, '--dry-run'], {
+      env: { ...process.env, TEMP: blockingFile, TMP: blockingFile, TMPDIR: blockingFile, TEAM_LEDGER: 'off' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    child.once('error', rejectExit);
+    child.once('close', (code) => resolveExit(code));
+  });
+
+  assert.equal(exitCode, 2);
+});

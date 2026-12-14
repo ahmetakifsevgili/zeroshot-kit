@@ -1,0 +1,5 @@
+{
+  "testCommand": "npm test",
+  "testTimeout": 120,
+  "timeoutSec": 120
+}
