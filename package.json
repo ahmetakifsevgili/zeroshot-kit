@@ -7,7 +7,8 @@
     "zs-batch": "bin/zs-batch.mjs",
     "zs-clean": "bin/zs-clean.mjs",
     "zs-accept": "bin/zs-accept.mjs",
-    "zs-golden": "bin/zs-golden.mjs"
+    "zs-golden": "bin/zs-golden.mjs",
+    "zs-council": "bin/zs-council.mjs"
   },
   "engines": { "node": ">=24.14" },
   "scripts": { "test": "node --test --test-isolation=none \"test/*.test.mjs\"" }
