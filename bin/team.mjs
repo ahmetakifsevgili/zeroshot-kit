@@ -1,11 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { readConfig, defaultConfig } from '../lib/config.mjs';
+import { readQuota } from '../lib/quota.mjs';
+import { runMorning } from '../lib/morning.mjs';
 import {
   foldTasks, formatStatusMarkdown, formatStatusText, ledgerPath, parseSince, readEvents, SOURCES, STATES,
 } from '../lib/ledger.mjs';
 
-const USAGE = 'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>]';
+const USAGE = 'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>] | node bin/team.mjs morning [--ledger <path>] [--vault <dir>] [--runs <dir>] [--out <file>] [--since <ISO|Nh|Nd>] [--quota] [--now <ISO>]';
 
 class UsageError extends Error {}
 
@@ -84,8 +88,44 @@ async function runStatus(args) {
   return 0;
 }
 
-async function main() {
-  const [command, ...rest] = process.argv.slice(2);
+export async function runMorningCommand(args, write = (text) => process.stdout.write(text)) {
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        ledger: { type: 'string' }, vault: { type: 'string' }, runs: { type: 'string' },
+        out: { type: 'string' }, since: { type: 'string' }, quota: { type: 'boolean' }, now: { type: 'string' },
+      },
+    }));
+  } catch (error) { throw new UsageError(error.message); }
+  if (positionals.length) throw new UsageError(`Bilinmeyen argüman: ${positionals.join(' ')}`);
+  const now = values.now === undefined ? new Date() : new Date(values.now);
+  if (!Number.isFinite(+now)) throw new UsageError(`Geçersiz --now değeri: ${values.now}`);
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const ledger = values.ledger ? resolve(values.ledger) : ledgerPath(process.env);
+  try {
+    const result = await runMorning({
+      ledger, vault: values.vault ?? 'D:\\devhome\\AgentHub',
+      runs: values.runs ? resolve(values.runs) : resolve(repoRoot, 'runs'),
+      out: values.out ? resolve(values.out) : null, since: values.since ?? '24h',
+      quota: values.quota, now,
+      quotaReader: async () => readQuota(await readConfig(defaultConfig)),
+    });
+    write(`${result.out}\n`);
+    return 0;
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    if (error.code === 'MORNING_USAGE') throw new UsageError(error.message);
+    throw error;
+  }
+}
+
+export async function main(args = process.argv.slice(2)) {
+  const [command, ...rest] = args;
+  if (command === 'morning') return runMorningCommand(rest);
   if (command !== 'status') {
     console.error(USAGE);
     return 2;
@@ -93,14 +133,16 @@ async function main() {
   return runStatus(rest);
 }
 
-try {
-  process.exitCode = await main();
-} catch (error) {
-  console.error(`team: ${error.message}`);
-  if (error instanceof UsageError) {
-    console.error(USAGE);
-    process.exitCode = 2;
-  } else {
-    process.exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = await main();
+  } catch (error) {
+    console.error(`team: ${error.message}`);
+    if (error instanceof UsageError) {
+      console.error(USAGE);
+      process.exitCode = 2;
+    } else {
+      process.exitCode = 1;
+    }
   }
 }
