@@ -1,0 +1,6 @@
+{"schema":"team-event/2","event_id":"x","ts":"2026-12-14T03:00:00Z","task_id":"T-20261214-030000-ab12","source":"dispatch","state":"working","title":"yanlis sema"}
+{"schema":"team-event/1","event_id":"x","ts":"2026-12-14T03:00:00Z","task_id":"bad-id","source":"dispatch","state":"working","title":"yanlis kimlik"}
+{"schema":"team-event/1","event_id":"x","ts":"2026-12-14T03:00:00Z","task_id":"T-20261214-030000-ab12","source":"dispatch","state":"running","title":"yanlis durum"}
+{"schema":"team-event/1","event_id":"x","ts":"2026-12-14 03:00:00","task_id":"T-20261214-030000-ab12","source":"dispatch","state":"working","title":"yanlis zaman"}
+{"schema":"team-event/1","event_id":"x","ts":"2026-12-14T03:00:00Z","task_id":"T-20261214-030000-ab12","source":"nowhere","state":"working","title":"yanlis kaynak"}
+{"schema":"team-event/1","event_id":"x","ts":"2026-12-14T03:00:00Z","task_id":"T-20261214-030000-ab12","source":"dispatch","state":"working"}
