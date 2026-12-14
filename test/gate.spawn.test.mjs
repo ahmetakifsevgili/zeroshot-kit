@@ -11,7 +11,7 @@ const gate = fileURLToPath(new URL('../bin/zs-test-gate.mjs', import.meta.url));
 
 function workdir(context, { config, packageJson } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'zs-gate-test-'));
-  context.after(() => rmSync(cwd, { recursive: true, force: true }));
+  context.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   if (config) writeFileSync(join(cwd, 'zs-kit.json'), JSON.stringify(config));
   if (packageJson) writeFileSync(join(cwd, 'package.json'), JSON.stringify(packageJson));
   return cwd;
