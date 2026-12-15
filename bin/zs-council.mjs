@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultConfig, readConfig } from '../lib/config.mjs';
 import { runCouncil, shouldConvene } from '../lib/council.mjs';
@@ -50,8 +51,14 @@ async function resolveEvidence(raw) {
   return items;
 }
 
-async function main() {
+export async function main(args = process.argv.slice(2), deps = {}) {
+  const readConfigFn = deps.readConfig ?? readConfig;
+  const readQuotaFn = deps.readQuota ?? readQuota;
+  const runCouncilFn = deps.runCouncil ?? runCouncil;
+  const runMemberFn = deps.runMember ?? runMember;
+
   const { values } = parseArgs({
+    args,
     options: {
       question: { type: 'string' },
       evidence: { type: 'string' },
@@ -66,7 +73,7 @@ async function main() {
     },
   });
 
-  const config = await readConfig(resolve(values.config ?? defaultConfig));
+  const config = await readConfigFn(resolve(values.config ?? defaultConfig));
   const risk = values.risk;
 
   if (!shouldConvene({ risk, explicit: values.explicit, disagreement: values.disagreement })) {
@@ -76,7 +83,7 @@ async function main() {
 
   let quotaRows;
   try {
-    quotaRows = await readQuota({ quotaCmd: config.quotaCmd, timeoutMs: config.quotaTimeoutMs, cacheSec: config.quotaCacheSec });
+    quotaRows = await readQuotaFn({ quotaCmd: config.quotaCmd, timeoutMs: config.quotaTimeoutMs, cacheSec: config.quotaCacheSec });
   } catch {
     quotaRows = undefined;
   }
@@ -114,9 +121,9 @@ async function main() {
     ? resolve(values['run-dir'])
     : join(cwd, '.zeroshot-council', newTaskId());
 
-  const result = await runCouncil(
-    { question, evidence, members, chair, cwd, runDir, quotaRows },
-    { runMember },
+  const result = await runCouncilFn(
+    { question, evidence, members, chair, cwd, runDir, quotaRows, explicit: values.explicit },
+    { runMember: runMemberFn },
   );
 
   console.log(`Konsey durumu: ${result.status}`);
@@ -127,9 +134,11 @@ async function main() {
   return result.status === 'completed' ? 0 : 1;
 }
 
-try {
-  process.exitCode = await main();
-} catch (error) {
-  console.error(`zs-council: ${error.message}`);
-  process.exitCode = String(error?.code ?? '').startsWith('ERR_PARSE_ARGS_') ? 2 : 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = await main();
+  } catch (error) {
+    console.error(`zs-council: ${error.message}`);
+    process.exitCode = String(error?.code ?? '').startsWith('ERR_PARSE_ARGS_') ? 2 : 1;
+  }
 }

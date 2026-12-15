@@ -90,3 +90,48 @@ test('invalid --since is a usage error', async (t) => {
   const dir = await temp(t);
   await assert.rejects(runMorning({ ledger: null, vault: dir, runs: dir, out: join(dir, 'x'), since: 'bad', now }), { code: 'MORNING_USAGE' });
 });
+
+test('morning --quota maps config quotaTimeoutMs and quotaCacheSec to readQuota options', async (t) => {
+  const dir = await temp(t);
+  const out = join(dir, 'morning-quota.md');
+  let received = null;
+  const code = await runMorningCommand(
+    ['--ledger', join(dir, 'missing.jsonl'), '--vault', join(dir, 'vault'), '--runs', join(dir, 'runs'), '--out', out, '--quota', '--no-brain', '--now', now.toISOString()],
+    () => {},
+    {
+      readConfig: async () => ({ quotaCmd: 'custom-quota', quotaTimeoutMs: 125_000, quotaCacheSec: 45 }),
+      readQuota: async (opts) => {
+        received = opts;
+        return { codex: { h5: 5, weekly: 10, status: 'OK' } };
+      },
+    },
+  );
+  assert.equal(code, 0);
+  assert.deepEqual(received, { quotaCmd: 'custom-quota', timeoutMs: 125_000, cacheSec: 45 });
+});
+
+test('learning candidates add -Contains for matching task names and adjust shared-pair warning', () => {
+  const withContains = buildMorningReport({
+    now, sinceLabel: '24h', tasks: [], proposals: [], papercuts: [], lanes: [], quotaRequested: false,
+    learningCandidates: [
+      { text: "Görev 'T41 fix' için ilk deneme başarısız", session: 's1', scope: 'kit' },
+      { text: 'Görev \'T42 "quoted"\' başarısız', session: 's1', scope: 'kit' },
+      { text: 'Eşleşmeyen aday metni', session: 's1', scope: 'kit' },
+    ],
+  });
+  assert.match(withContains, /Onay: .* -Command Promote -Session "s1" -Scope "kit" -Contains "Görev 'T41 fix'"/);
+  assert.match(withContains, /Ret: .* -Command Reject -Session "s1" -Scope "kit" -Contains "Görev 'T41 fix'"/);
+  assert.doesNotMatch(withContains, /-Contains "Görev 'T42/);
+  assert.match(withContains, /- Uyarı: Aynı oturum ve kapsamdaki adaylar -Contains ile tek tek seçilir\./);
+  assert.doesNotMatch(withContains, /yalnızca birlikte çözülebilir/);
+
+  const withoutContains = buildMorningReport({
+    now, sinceLabel: '24h', tasks: [], proposals: [], papercuts: [], lanes: [], quotaRequested: false,
+    learningCandidates: [
+      { text: 'Görev \'T42 "quoted"\' başarısız', session: 's2', scope: 'kit' },
+      { text: 'Eşleşmeyen aday metni', session: 's2', scope: 'kit' },
+    ],
+  });
+  assert.doesNotMatch(withoutContains, /-Contains/);
+  assert.match(withoutContains, /- Uyarı: Aynı oturum ve kapsama sahip adaylar yalnızca birlikte çözülebilir\./);
+});

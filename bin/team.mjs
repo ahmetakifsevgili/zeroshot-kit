@@ -117,7 +117,10 @@ async function runTrace(args) {
   return 0;
 }
 
-export async function runMorningCommand(args, write = (text) => process.stdout.write(text)) {
+export async function runMorningCommand(args, write = (text) => process.stdout.write(text), deps = {}) {
+  const readConfigFn = deps.readConfig ?? readConfig;
+  const readQuotaFn = deps.readQuota ?? readQuota;
+  const runMorningFn = deps.runMorning ?? runMorning;
   let values;
   let positionals;
   try {
@@ -137,13 +140,20 @@ export async function runMorningCommand(args, write = (text) => process.stdout.w
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
   const ledger = values.ledger ? resolve(values.ledger) : ledgerPath(process.env);
   try {
-    const result = await runMorning({
+    const result = await runMorningFn({
       ledger, vault: values.vault ?? 'D:\\devhome\\AgentHub',
       runs: values.runs ? resolve(values.runs) : resolve(repoRoot, 'runs'),
       out: values.out ? resolve(values.out) : null, since: values.since ?? '24h',
       quota: values.quota, now,
       noBrain: values['no-brain'],
-      quotaReader: async () => readQuota(await readConfig(defaultConfig)),
+      quotaReader: async () => {
+        const config = await readConfigFn(defaultConfig);
+        return readQuotaFn({
+          quotaCmd: config.quotaCmd,
+          timeoutMs: config.quotaTimeoutMs,
+          cacheSec: config.quotaCacheSec,
+        });
+      },
     });
     write(`${result.out}\n`);
     return 0;
