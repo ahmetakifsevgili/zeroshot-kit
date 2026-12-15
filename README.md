@@ -139,6 +139,10 @@ Kit testlerini `npm test` ile çalıştır. Alt süreç izinleri kısıtlıysa `
 
 `zs-run --allowed-paths src/** --allowed-paths docs/*.md` görevde değiştirilebilecek repo yollarını belirtir; her değer virgülle ayrılmış birden çok glob da içerebilir. `zs-batch` görev nesnelerinde aynı kapsam `allowedPaths` dizisiyle verilir. Yapılandırılmış test globları kapsam içinde kalır; böylece yeni testler eklenebilir. Git durumu okunamazsa kapı güvenli biçimde başarısız olur.
 
+### Politika dosyaları
+
+Test kapısı varsayılan olarak `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.codex/`, `.agents/`, `skills/`, `SKILL.md` ve `.github/workflows/` değişikliklerini reddeder. `zs-kit.json` içindeki `policyPaths` dizisi ek globlar ekler. Bilinçli istisna için `zs-run --allow-policy-edits` kullan.
+
 ## Worktree temizliği (`zs-clean`)
 
 Zeroshot `--worktree` koşularında `state-worktrees\<runId>` çalışma ağaçlarını koşu bitince bırakır. `bin/zs-clean.mjs` her klasörü `runs/*/decision.json` ve `runs/*/run.jsonl` kayıtlarıyla eşleştirir. Terminal kaydı eksik olan ayrık koşunun durumunu salt okunur `zeroshot status <runId>` komutuyla öğrenir. Ardından teslim, yaş, gerçek yol sınırı, kaynak depo, uzak dal teslimi ve commit edilmemiş değişiklikler için mevcut temizlik kontrolleri uygulanır.

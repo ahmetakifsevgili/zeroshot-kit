@@ -1,6 +1,6 @@
 import { redactDiagnostic } from '../lib/connections.mjs';
 import {
-  changedTestBaselineFiles, changedTestFiles, checkAllowedPaths, maxDiagnostic, parseTestGateArgs, runShell, tail, testEntryDigest, testEnvironment, testTimeoutMs,
+  changedTestBaselineFiles, changedTestFiles, checkAllowedPaths, checkPolicyPaths, maxDiagnostic, parseTestGateArgs, runShell, tail, testEntryDigest, testEnvironment, testTimeoutMs,
 } from '../lib/test-gate.mjs';
 
 function send(verdict, message) {
@@ -24,7 +24,8 @@ try {
   if (!test) throw new Error('test command was not pinned before the author ran');
   ({ command } = test);
 
-  const scope = await checkAllowedPaths('.', test.allowedPaths, test.testGlobs);
+  const policy = test.allowPolicyEdits ? { ok: true } : await checkPolicyPaths('.');
+  const scope = policy.ok ? await checkAllowedPaths('.', test.allowedPaths, test.testGlobs) : policy;
   if (!scope.ok) {
     process.stderr.write(`${scope.message}\n`);
     send('rejected', scope.message);

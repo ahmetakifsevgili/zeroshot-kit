@@ -14,7 +14,7 @@ async function main() {
     'worker-policy': { type: 'string' }, delivery: { type: 'string' }, worktree: { type: 'boolean' },
     'worktree-base': { type: 'string' }, 'no-pr-feedback': { type: 'boolean' }, detach: { type: 'boolean' },
     'test-command': { type: 'string' }, 'test-timeout': { type: 'string' },
-    'allow-no-tests': { type: 'boolean' }, 'allow-test-edits': { type: 'boolean' }, 'resume-dir': { type: 'string' },
+    'allow-no-tests': { type: 'boolean' }, 'allow-test-edits': { type: 'boolean' }, 'allow-policy-edits': { type: 'boolean' }, 'resume-dir': { type: 'string' },
     risk: { type: 'string' }, targets: { type: 'string', multiple: true },
     'allowed-paths': { type: 'string', multiple: true },
     escalate: { type: 'boolean' },
@@ -45,6 +45,7 @@ async function main() {
     testCommand: values['test-command'], testTimeout: values['test-timeout'],
     allowNoTests: values['allow-no-tests'],
     allowTestEdits: values['allow-test-edits'],
+    allowPolicyEdits: values['allow-policy-edits'],
     allowedPaths: values['allowed-paths']?.flatMap((value) => value.split(',').map((pattern) => pattern.trim())),
     risk: values.risk, targets: values.targets?.flatMap((value) => value.split(',').map((target) => target.trim())),
   };
