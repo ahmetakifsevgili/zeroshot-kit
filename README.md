@@ -20,6 +20,9 @@ node bin/zs-run.mjs --cwd D:\devhome\zeroshot\sandbox --input fixtures\input.jso
 
 `escalation.json` yazıldığında başarısızlıklar ve başarısızlıktan sonra başarılı olan yükseltmeler ortak beyine öğrenme adayı olarak gönderilir. Sabah raporu `## Öğrenme adayları (onayın bekleniyor)` bölümünde en fazla 10 adayı listeler. Sahip, `beyin.py learn --resolve distilled` ile dersi işler veya `beyin.py learn --resolve discarded` ile adayı eler. `ZS_BRAIN=off` kayıt ve listelemeyi kapatır; sabah raporu için `--no-brain` da beyin sorgusunu atlar.
 
+Başarısız koşular ayrıca `## Hata türleri (MAST)` altında Şartname/kurulum, ajanlar arası uyumsuzluk, doğrulama ve bilinmeyen kategorilerine göre sayılır.
+Sayım, her kategoride başarısız koşu adedini gösterir; başarısız koşu yoksa bölüm görünmez.
+
 ## Risk ve kota seçimi
 
 `--risk small|normal|critical` görev riskini belirler. Basit işler için `small` önerilir. Bayrak verilmezse `normal` kullanılır. Hedefleri `--targets src/main.mjs --targets src/session.mjs` veya virgülle ayrılmış bir liste olarak ver. Dört veya daha fazla hedef ya da yol içinde `auth`, `payment`, `migration`, `schema`, `permissions`, `security`, `session` veya `billing` eşleşmesi riski her durumda `critical` yapar. Batch görevleri aynı alanları `risk` ve `targets` (dizi) olarak kabul eder. Hesaplanan sınıf karar dosyasında `risk` alanına yazılır. `change_loop.maxIterations` riske göre varsayılan olarak `small: 3`, `normal: 5`, `critical: 8` ayarlanır; `zs-kit.config.json` içindeki `maxIterations` (1..10 tam sayı) ile değiştirilebilir ve karar dosyasına `maxIterations` olarak yazılır. `acceptance` ve `code` inceleyicilerine kapsam dışı varsayımsal girdileri `Advisory` sayan ve önceki turda çözülen sabitleri tekrar etmeyen kapsam yönergesi eklenir.
