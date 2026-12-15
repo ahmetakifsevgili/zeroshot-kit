@@ -88,6 +88,35 @@ async function runStatus(args) {
   return 0;
 }
 
+async function runTrace(args) {
+  let values, positionals;
+  try { ({ values, positionals } = parseArgs({ args, allowPositionals: true, options: { ledger: { type: 'string' } } })); }
+  catch (error) { throw new UsageError(error.message); }
+  const [traceId, ...extra] = positionals;
+  if (!traceId || extra.length || !/^[0-9a-f]{32}$/.test(traceId)) throw new UsageError('trace için 32 küçük hex karakterli trace_id gerekli');
+  const path = values.ledger ? resolve(values.ledger) : ledgerPath(process.env);
+  const { events } = path ? await readEvents(path) : { events: [] };
+  const spans = events.filter((event) => event.trace_id === traceId);
+  if (!spans.length) return 1;
+  const ids = new Set(spans.map((event) => event.span_id));
+  const children = new Map();
+  for (const event of spans) {
+    const parent = ids.has(event.parent_span_id) ? event.parent_span_id : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(event);
+  }
+  const lines = [];
+  const visit = (parent, depth) => {
+    for (const event of children.get(parent) ?? []) {
+      lines.push(`${'  '.repeat(depth)}${event.state} ${event.title}${event.duration_ms === undefined ? '' : ` ${event.duration_ms}ms`}`);
+      visit(event.span_id, depth + 1);
+    }
+  };
+  visit(null, 0);
+  process.stdout.write(`${lines.join('\n')}\n`);
+  return 0;
+}
+
 export async function runMorningCommand(args, write = (text) => process.stdout.write(text)) {
   let values;
   let positionals;
@@ -127,6 +156,7 @@ export async function runMorningCommand(args, write = (text) => process.stdout.w
 
 export async function main(args = process.argv.slice(2)) {
   const [command, ...rest] = args;
+  if (command === 'trace') return runTrace(rest);
   if (command === 'morning') return runMorningCommand(rest);
   if (command !== 'status') {
     console.error(USAGE);
