@@ -515,7 +515,7 @@ test('resume recovers a detached receipt and terminal results before routing or 
   }
 });
 
-test('resume uses a foreground receipt from the log without checking worktree or quota again', async (t) => {
+test('resume watches a foreground receipt from the log without resubmitting or checking worktree or quota again', async (t) => {
   const runDir = await tempRoot(t);
   const selection = selectLanes(rankLanes({ lanes: config.lanes, quota, now }));
   const submissionKey = '00000000-0000-4000-8000-000000000000';
@@ -525,16 +525,126 @@ test('resume uses a foreground receipt from the log without checking worktree or
       ...task, inputDigest, worktree: true, stateDir: config.zeroshotStateDir, configDir: config.zeroshotConfigDir,
     },
   }));
-  await writeFile(join(runDir, 'run.jsonl'), '{"runId":"logged"}\n');
+  await writeFile(join(runDir, 'run.jsonl'), [
+    JSON.stringify({ runId: 'logged' }),
+    JSON.stringify({ status: { activeExecutions: [{ node: 'worker', execution: 'exec-1' }] } }),
+  ].join('\n') + '\n');
   const decline = () => assert.fail('a persisted receipt bypasses quota and worktree checks');
+  const calls = [];
   const result = await resumeRun(config, runDir, {
-    capture: decline, route: decline, runsRoot: runDir, spawn: (_program, args) => {
-      assert.deepEqual(args.slice(-2), ['--submission-key', submissionKey]);
+    capture: decline, route: decline, runsRoot: runDir, spawn: (program, args) => {
+      calls.push([program, args]);
+      assert.equal(program, config.zeroshotCmd);
+      assert.deepEqual(args, ['watch', 'logged']);
       return fakeSpawn({ terminalResult: { status: 'succeeded' } });
     },
   });
+  assert.equal(calls.length, 1);
   assert.equal(result.exitCode, 0);
   assert.equal(result.runId, 'logged');
+  const updated = JSON.parse(await readFile(join(runDir, 'decision.json'), 'utf8'));
+  assert.equal(updated.terminalResult?.status, 'succeeded');
+  assert.equal(updated.exitCode, 0);
+  assert.equal(updated.firstPass, true);
+  assert.equal(updated.workerTurns, 1);
+});
+
+test('controller loss (exit 5 with runId) automatically reattaches via watch once and finishes normally', async (t) => {
+  const runsRoot = await tempRoot(t);
+  const ledgerPath = join(runsRoot, 'ledger.jsonl');
+  const env = { ...zeroshotEnv(config, {}), TEAM_LEDGER: ledgerPath };
+  const selection = selectLanes(rankLanes({ lanes: config.lanes, quota, now }));
+  const routing = { env, quota, now, redact: (value) => value };
+  const calls = [];
+  const spawn = (program, args, spawnOptions) => {
+    calls.push([program, args]);
+    assert.equal(program, config.zeroshotCmd);
+    assert.equal(spawnOptions.env, env);
+    if (calls.length === 1) {
+      assert.equal(args[0], 'run');
+      const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+      setImmediate(() => {
+        child.stdout.end([
+          JSON.stringify({ runId: 'admitted-run-5' }),
+          JSON.stringify({ status: { activeExecutions: [{ node: 'worker', execution: 'exec-1' }] } }),
+        ].join('\n'));
+        child.stderr.end('controller is lost\n');
+        child.emit('close', 5, null);
+      });
+      return child;
+    }
+    assert.deepEqual(args, ['watch', 'admitted-run-5']);
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+    setImmediate(() => {
+      child.stdout.end([
+        JSON.stringify({ status: { activeExecutions: [{ node: 'worker', execution: 'exec-1' }] } }),
+        JSON.stringify({ data: { node: 'acceptance', signal: { verdict: 'accepted' } } }),
+        JSON.stringify({ status: { terminalResult: { status: 'succeeded' } } }),
+      ].join('\n'));
+      child.stderr.end();
+      child.emit('close', 0, null);
+    });
+    return child;
+  };
+  const result = await runTask(config, task, runOptions({}), routing, selection, {
+    runsRoot, capture: async () => graph, spawn, resolvePlan: fixturePlan,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.runId, 'admitted-run-5');
+  assert.equal(result.controllerReattached, true);
+  const decision = JSON.parse(await readFile(join(result.runDir, 'decision.json'), 'utf8'));
+  assert.equal(decision.controllerReattached, true);
+  assert.equal(decision.terminalResult?.status, 'succeeded');
+  assert.equal(decision.firstPass, true);
+  assert.equal(decision.workerTurns, 1);
+  assert.equal(decision.exitCode, 0);
+  const ledgerEvents = (await readFile(ledgerPath, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(ledgerEvents.map((e) => e.state), ['submitted', 'working', 'completed']);
+  assert.equal(ledgerEvents[2].run_id, 'admitted-run-5');
+});
+
+test('controller loss auto-watch runs at most once and never resubmits if watch also exits 5', async (t) => {
+  const runsRoot = await tempRoot(t);
+  const selection = selectLanes(rankLanes({ lanes: config.lanes, quota, now }));
+  const routing = { env: {}, quota, now, redact: (value) => value };
+  const calls = [];
+  const spawn = (_program, args) => {
+    calls.push(args);
+    if (calls.length === 1) return fakeSpawn({ runId: 'still-lost-run' }, 5);
+    assert.deepEqual(args, ['watch', 'still-lost-run']);
+    return fakeSpawn(undefined, 5);
+  };
+  const result = await runTask(config, task, runOptions({}), routing, selection, {
+    runsRoot, capture: async () => graph, spawn, resolvePlan: fixturePlan,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(result.exitCode, 5);
+  assert.equal(result.runId, 'still-lost-run');
+  assert.equal(result.controllerReattached, true);
+  const decision = JSON.parse(await readFile(join(result.runDir, 'decision.json'), 'utf8'));
+  assert.equal(decision.controllerReattached, true);
+  assert.equal(decision.exitCode, 5);
+  assert.equal(decision.terminalResult, null);
+});
+
+test('exit 5 without an observed runId does not invoke watch', async (t) => {
+  const runsRoot = await tempRoot(t);
+  const selection = selectLanes(rankLanes({ lanes: config.lanes, quota, now }));
+  const routing = { env: {}, quota, now, redact: (value) => value };
+  const calls = [];
+  const spawn = (_program, args) => {
+    calls.push(args);
+    return fakeSpawn(undefined, 5);
+  };
+  const result = await runTask(config, task, runOptions({}), routing, selection, {
+    runsRoot, capture: async () => graph, spawn, resolvePlan: fixturePlan,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'run');
+  assert.equal(result.exitCode, 5);
+  assert.equal(result.submissionUnknown, true);
+  assert.equal(result.controllerReattached, undefined);
 });
 
 test('retry reuses the persisted submission key and original request after a lost receipt', async (t) => {

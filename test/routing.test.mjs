@@ -92,9 +92,11 @@ test('quota deltas are percentage points and individual reset boundaries invalid
   assert.deepEqual(sampleQuota(before, after, 'codex'), { five: null, week: null });
 });
 
-function record(id, firstPass, { risk = 'normal', role = 'worker', five = 1, week = 1 } = {}) {
+function record(id, succeeded, { risk = 'normal', role = 'worker', five = 1, week = 1, firstPass = succeeded } = {}) {
   return {
-    risk, firstPass, terminalResult: { status: 'succeeded' },
+    risk, firstPass,
+    terminalResult: succeeded === false ? { status: 'failed', reason: 'worker_failed' } : { status: 'succeeded' },
+    ...(succeeded === false ? (role === 'worker' ? { workerRan: true } : { reviewerVerdict: true }) : {}),
     selection: { [role === 'worker' ? 'worker' : 'acceptance']: { id } },
     quotaDelta: { scope: 'shared-provider-window', [role]: { five, week } },
   };
@@ -116,7 +118,44 @@ test('learning filters by role and risk, retains only 40 recent runs and applies
   const forty = Array.from({ length: 40 }, () => record('codex-sol', true));
   const older = record('codex-sol', false);
   assert.equal(laneStats([older, ...forty], lane('codex-sol'), 'worker', 'normal').success, 1);
-  assert.equal(laneStats([record('codex-sol', undefined)], lane('codex-sol'), 'worker', 'normal').n, 0);
+  const noFirstPass = laneStats([{ ...record('codex-sol', true), firstPass: undefined }], lane('codex-sol'), 'worker', 'normal');
+  assert.equal(noFirstPass.n, 1);
+  assert.equal(noFirstPass.success, 1);
+  assert.equal(noFirstPass.firstPassRate, 0);
+});
+
+test('succeeded runs count as success regardless of firstPass while firstPassRate is reported without affecting routing', () => {
+  const empty = laneStats([], lane('codex-sol'), 'worker', 'normal');
+  assert.equal(empty.n, 0);
+  assert.equal(empty.success, null);
+  assert.equal(empty.firstPassRate, null);
+
+  const multiTurnSuccess = record('codex-sol', true, { firstPass: false });
+  const singleStat = laneStats([multiTurnSuccess], lane('codex-sol'), 'worker', 'normal');
+  assert.equal(singleStat.n, 1);
+  assert.equal(singleStat.success, 1);
+  assert.equal(singleStat.firstPassRate, 0);
+
+  const mixed = [
+    record('codex-sol', true, { firstPass: true }),
+    record('codex-sol', true, { firstPass: true }),
+    record('codex-sol', true, { firstPass: false }),
+    record('codex-sol', true, { firstPass: false }),
+    record('codex-sol', false),
+  ];
+  const mixedStat = laneStats(mixed, lane('codex-sol'), 'worker', 'normal');
+  assert.equal(mixedStat.n, 5);
+  assert.equal(mixedStat.success, 0.8);
+  assert.equal(mixedStat.firstPassRate, 0.4);
+
+  const allSecondPass = Array.from({ length: 5 }, () => record('codex-sol', true, { firstPass: false }));
+  const secondPassStat = laneStats(allSecondPass, lane('codex-sol'), 'worker', 'normal');
+  assert.equal(secondPassStat.n, 5);
+  assert.equal(secondPassStat.success, 1);
+  assert.equal(secondPassStat.firstPassRate, 0);
+  const selected = choose({ lanes: [lane('codex-sol'), lane('agy-neon')], history: allSecondPass });
+  assert.equal(selected.blocked, false);
+  assert.doesNotMatch(selected.reason, /codex-sol \(worker, codex\): low-acceptance/);
 });
 
 test('calibrated quality and metered quota cost take precedence over quota pressure', () => {
