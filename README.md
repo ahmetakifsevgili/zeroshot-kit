@@ -14,7 +14,7 @@ node bin/zs-run.mjs --cwd D:\devhome\zeroshot\sandbox --input fixtures\input.jso
 
 ## Otomatik yükseltme
 
-`--escalate` ile başarısız ön plan koşusu daha güçlü yazar katmanında yeniden denenir; config içindeki `"escalate": true` aynı davranışı varsayılan yapar (varsayılan `false`). Yükseltme yalnızca gerçek `exitCode: 1` başarısızlığında, kuru veya ayrık koşu değilse yapılır. Her denemede başarısız yazar elenir ve yeni koşu/worktree başlatılır. Sıra `small` → `normal` → `critical` olur; en fazla iki yükseltme yapılır ve `critical` katmandan sonra durulur. Sonraki seçim kotaya takılırsa mevcut başarısızlık kodu korunur. Denemeler ilk koşu dizinindeki `escalation.json` dosyasına yazılır.
+`--escalate` ile başarısız ön plan koşusu daha güçlü yazar katmanında yeniden denenir; config içindeki `"escalate": true` aynı davranışı varsayılan yapar (varsayılan `false`). Yükseltme yalnızca gerçek `exitCode: 1` başarısızlığında, kuru veya ayrık koşu değilse yapılır. Her denemede başarısız yazar elenir ve yeni koşu/worktree başlatılır. Sıra `small` → `normal` → `critical` olur; en fazla iki yükseltme yapılır ve `critical` katmandan sonra durulur. Sonraki seçim kotaya takılırsa mevcut başarısızlık kodu korunur. Denemeler ilk koşu dizinindeki `escalation.json` dosyasına yazılır. İki veya daha fazla başarısız denemeden sonra son deneme de başarısızsa kayıt çalıştırılabilir bir `zs-council` komutu önerir; konsey otomatik başlatılmaz.
 
 ## Öğrenme döngüsü
 
