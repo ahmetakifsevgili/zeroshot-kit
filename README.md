@@ -37,6 +37,8 @@ Abonelik şeritleri yalnızca `quota-live` satırı `OK` olduğunda aday olur. G
 
 Kit her şerit, rol ve risk için son 40 terminal kararı kullanır. Yazar çalışması ve inceleme kararı gözlem kanıtıyla ilgili role sayılır. En az beş değerlendirilebilir sonuçta başarı %60’ın altındaysa gerekçe `low-acceptance` olur ve 24 saat sonra şerit yeniden aday olabilir. Her iki kota penceresi için en az üç geçerli fark ölçüldüğünde medyan hesaplanır. Medyanın 1,5 katı, ilgili pencerenin kalan 80 veya 95 puanlık payını aşarsa gerekçe `reserve` olur.
 
+Kaynak depo kirliliği nedeniyle başarısız işaretlenen koşular ve sağlayıcı/altyapı hataları yazar ya da inceleyici kabul oranına veya kota örneklerine katılmaz.
+
 ### Team-runtime taşıma tablosu
 
 | Team-runtime | Zeroshot Kit |
