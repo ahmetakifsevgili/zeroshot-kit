@@ -18,7 +18,7 @@ node bin/zs-run.mjs --cwd D:\devhome\zeroshot\sandbox --input fixtures\input.jso
 
 ## Öğrenme döngüsü
 
-`escalation.json` yazıldığında başarısızlıklar ve başarısızlıktan sonra başarılı olan yükseltmeler ortak beyine öğrenme adayı olarak gönderilir. Sabah raporu `## Öğrenme adayları (onayın bekleniyor)` bölümünde en fazla 10 adayı listeler. Sahip, `beyin.py learn --resolve distilled` ile dersi işler veya `beyin.py learn --resolve discarded` ile adayı eler. `ZS_BRAIN=off` kayıt ve listelemeyi kapatır; sabah raporu için `--no-brain` da beyin sorgusunu atlar.
+`escalation.json` yazıldığında başarısızlıklar ve başarısızlıktan sonra başarılı olan yükseltmeler ortak beyine öğrenme adayı olarak gönderilir; her aday ayrı oturumla kaydedilir. Sabah raporundaki her aday için `D:\devhome\agent-kit\scripts\hub-learn.ps1` üzerinden `Promote` veya `Reject` komutları ve gereken oturum/kapsam gösterilir; aynı oturum ve kapsamdaki adaylar birlikte çözülür. `ZS_BRAIN=off` kayıt ve listelemeyi kapatır; sabah raporu için `--no-brain` da beyin sorgusunu atlar.
 
 Başarısız koşular ayrıca `## Hata türleri (MAST)` altında Şartname/kurulum, ajanlar arası uyumsuzluk, doğrulama ve bilinmeyen kategorilerine göre sayılır.
 Sayım, her kategoride başarısız koşu adedini gösterir; başarısız koşu yoksa bölüm görünmez.
