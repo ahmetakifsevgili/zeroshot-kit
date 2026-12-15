@@ -31,7 +31,7 @@ Bu sözleşme agent-kit (PowerShell), zeroshot-kit (Node) ve ileride eklenecek h
 | `summary` | hayır | string | ≤ 300 karakter, sır veya ham prompt içermez |
 | `brain_records` | hayır | number | Göreve eklenen ortak beyin not sayısı |
 | `lesson_ids` | hayır | string[] | Göreve eklenen Playbook ders kimlikleri |
-| `phase` | hayır | enum | İnce aşama: `proposed`, `approved`, `queued`, `verifying`, `blocked`, `worker_done` |
+| `phase` | hayır | enum | İnce aşama: `proposed`, `approved`, `queued`, `verifying`, `blocked`, `worker_done`, `stuck_observed` |
 | `attempt` | hayır | number | Aynı `task_id` altında deneme sırası (1'den başlar); yeniden deneme eski kaydı silmez |
 | `idempotency_key` | hayır | string | Aynı mantıksal olayın ikinci kez yazılmasını ayırt etmek için (ör. zeroshot submissionKey) |
 | `base_sha` | hayır | string | Kod işinde başlangıç commit'i |
