@@ -46,10 +46,10 @@ test('report includes filtered task states, vault records, lane stats and failur
   await writeFile(join(vault, 'Papercuts', '2026-12-14 - Çözülmüş.md'), '---\nstatus: çözüldü\n---\n');
   await writeFile(join(vault, 'Papercuts', 'durum yok.md'), 'başlık');
   const runs = join(dir, 'runs');
-  for (const [id, lane, firstPass] of [['one', 'lane-a', true], ['two', 'lane-a', false], ['three', 'lane-b', true]]) {
+  for (const [id, lane, status, firstPass] of [['one', 'lane-a', 'succeeded', true], ['two', 'lane-a', 'failed', false], ['three', 'lane-b', 'succeeded', true]]) {
     await mkdir(join(runs, id), { recursive: true });
     await writeFile(join(runs, id, 'decision.json'), JSON.stringify({
-      collectedAt: now.toISOString(), terminalResult: { status: 'succeeded' }, firstPass,
+      collectedAt: now.toISOString(), terminalResult: { status }, firstPass,
       selection: { worker: { id: lane } }, workerRan: true,
     }));
   }
