@@ -37,8 +37,18 @@ Bu sözleşme agent-kit (PowerShell), zeroshot-kit (Node) ve ileride eklenecek h
 | `base_sha` | hayır | string | Kod işinde başlangıç commit'i |
 | `approval` | hayır | object | `{ "by": "owner"|"lead", "scope_sha256": string, "note": string }`; yalnız onay olayında |
 | `needs` | hayır | string | `input_required` iken sahipten ne beklendiği |
+| `trace_id` | hayır | string | 32 küçük hex karakter; aynı izdeki olayları bağlar |
+| `span_id` | hayır | string | 16 küçük hex karakter; olayın span kimliği |
+| `parent_span_id` | hayır | string | 16 küçük hex karakter; üst span |
+| `duration_ms` | hayır | integer | Negatif olmayan duvar saati süresi |
+| `turns` | hayır | integer | Negatif olmayan yazar yürütme sayısı |
+| `quota_delta` | hayır | object | `{ "five": number, "week": number }`; kota yüzdesi puan farkları |
 
 Bilinmeyen alanlar okuyucu tarafından yok sayılır; yazıcı yalnız bu tablodaki alanları yazar.
+Bu alanların tümü isteğe bağlıdır; eski olaylar geçerliliğini korur.
+
+## İzler
+Her run kendi `trace_id` ve run span kimliğiyle olay yazar. `TEAM_TRACE_ID` ve `TEAM_PARENT_SPAN_ID` geçerli biçimde verilirse kullanılır. Terminal olay çalışma süresini, yazar turlarını ve ölçülebilen kota farkını taşır. `decision.json` aynı metrikleri `metrics` altında saklar. `node bin/team.mjs trace <trace_id> [--ledger <path>]` olayları ebeveyn span'larına göre ağaç olarak gösterir.
 
 ## Durum makinesi (A2A görev durumlarından)
 `submitted → working → (input_required ⇄ working) → completed | failed | canceled | rejected`

@@ -218,7 +218,10 @@ node bin/team.mjs status --ledger D:\devhome\team-ledger\events.jsonl --since 24
 node bin/team.mjs status --state input_required --source zeroshot
 node bin/team.mjs status --json
 node bin/team.mjs status --md status.md
+node bin/team.mjs trace 0123456789abcdef0123456789abcdef --ledger events.jsonl
 ```
+
+Her koşunun olayları ortak bir `trace_id` taşır; `TEAM_TRACE_ID` ve `TEAM_PARENT_SPAN_ID` geçerliyse alt süreç izini üst iz/span ile ilişkilendirir. `team trace` olay ağacını ve varsa süreyi gösterir. Terminal olay ve `decision.json` çalışma süresi, yazar tur sayısı ve iki kota ölçümü de uygunsa kota farkını içerir.
 
 ### Sabah özeti
 
