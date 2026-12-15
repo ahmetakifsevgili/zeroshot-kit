@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { ImproveUsageError, runImprove } from '../lib/improve.mjs';
+import { main as runImproveCli } from '../bin/zs-improve.mjs';
 
 async function withTempDir(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'zs-improve-test-'));
@@ -325,4 +326,18 @@ test('formatImproveReportMarkdown quotes PowerShell and bash commands safely wit
   assert.ok(md.includes("git -C 'C:\\wt\\it''s here' commit -m 'Fix $(whoami) `id` ''single'' \"double\" nextline'"));
   // Bash single-quote escaping: embedded ' escaped as '\''
   assert.ok(md.includes("git -C 'C:\\wt\\it'\\''s here' commit -m 'Fix $(whoami) `id` '\\''single'\\'' \"double\" nextline'"));
+});
+
+test('zs-improve CLI exits 2 without TypeError when runImprove returns early without report', async (t) => {
+  const errors = [];
+  t.mock.method(console, 'error', (msg) => errors.push(msg));
+  const exitCode = await runImproveCli(
+    ['--proposal', 'p.json', '--target', 'repo'],
+    {
+      readConfig: async () => ({ lanes: [] }),
+      runImprove: async () => ({ exitCode: 2, reason: 'baseline kirmizi' }),
+    },
+  );
+  assert.equal(exitCode, 2);
+  assert.deepEqual(errors, ['baseline kirmizi']);
 });

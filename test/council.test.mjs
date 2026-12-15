@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runCouncil, shouldConvene } from '../lib/council.mjs';
+import { main as runCouncilCli } from '../bin/zs-council.mjs';
 import { buildMemberInvocation } from '../lib/council-runner.mjs';
 import { readEvents } from '../lib/ledger.mjs';
 
@@ -256,4 +257,84 @@ test('runCouncil returns insufficient_quorum when round2 drops below 2 families 
   assert.equal(res.status, 'insufficient_quorum');
   assert.equal(res.failedPhase, 'round2');
   assert.equal(chairCalled, false);
+});
+
+test('runCouncil closes parent ledger task as failed with invalid === 0 on quota_unknown and round2 insufficient_quorum', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'zs-council-ledger-fail-'));
+  const ledgerFile = join(dir, 'events.jsonl');
+  const prevLedger = process.env.TEAM_LEDGER;
+  process.env.TEAM_LEDGER = ledgerFile;
+
+  const members = [
+    { id: 'agy-neon', family: 'google', model: 'm1', provider: 'antigravity', quotaRow: 'antigravity' },
+    { id: 'codex-sol', family: 'openai', model: 'm2', provider: 'codex', quotaRow: 'codex' },
+  ];
+
+  try {
+    const quotaRes = await runCouncil(
+      {
+        question: 'Ledger quota_unknown test',
+        members,
+        cwd: dir,
+        quotaRows: undefined,
+        explicit: false,
+      },
+      { runMember: async () => 'ok' },
+    );
+    assert.equal(quotaRes.status, 'quota_unknown');
+
+    let calls = 0;
+    const round2Res = await runCouncil(
+      {
+        question: 'Ledger round2 quorum test',
+        members,
+        chair: members[0],
+        cwd: dir,
+        quotaRows: { antigravity: { status: 'OK' }, codex: { status: 'OK' } },
+      },
+      {
+        runMember: async ({ member }) => {
+          calls += 1;
+          if (calls > 2 && member.id === 'codex-sol') throw new Error('timeout');
+          return `answer from ${member.id}`;
+        },
+      },
+    );
+    assert.equal(round2Res.status, 'insufficient_quorum');
+    assert.equal(round2Res.failedPhase, 'round2');
+
+    const { events, invalid } = await readEvents(ledgerFile);
+    assert.equal(invalid, 0);
+    const quotaParent = events.filter((e) => e.task_id === quotaRes.parentTaskId);
+    assert.equal(quotaParent.at(-1)?.state, 'failed');
+    const round2Parent = events.filter((e) => e.task_id === round2Res.parentTaskId);
+    assert.equal(round2Parent.at(-1)?.state, 'failed');
+  } finally {
+    if (prevLedger === undefined) delete process.env.TEAM_LEDGER;
+    else process.env.TEAM_LEDGER = prevLedger;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('zs-council CLI passes --explicit to runCouncil as explicit: true', async () => {
+  let received = null;
+  const exitCode = await runCouncilCli(
+    ['--explicit', '--question', 'Explicit testi?', '--run-dir', join(tmpdir(), 'zs-council-cli-explicit')],
+    {
+      readConfig: async () => ({
+        quotaCmd: 'fake-quota',
+        quotaTimeoutMs: 1000,
+        quotaCacheSec: 0,
+        councilChair: 'claude-opus',
+        lanes: MEMBERS.map((m) => ({ ...m, enabled: true, roles: ['reviewer'] })),
+      }),
+      readQuota: async () => { throw new Error('quota unavailable'); },
+      runCouncil: async (opts) => {
+        received = opts;
+        return { status: 'completed', synthesis: 'ok' };
+      },
+    },
+  );
+  assert.equal(exitCode, 0);
+  assert.equal(received?.explicit, true);
 });
