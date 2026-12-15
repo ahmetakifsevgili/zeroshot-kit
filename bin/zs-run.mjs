@@ -18,6 +18,7 @@ async function main() {
     risk: { type: 'string' }, targets: { type: 'string', multiple: true },
     'allowed-paths': { type: 'string', multiple: true },
     escalate: { type: 'boolean' },
+    'stuck-detector': { type: 'string' },
     'check-source': { type: 'string' },
   } });
   const config = await readConfig(resolve(values.config ?? defaultConfig));
