@@ -9,7 +9,8 @@ import {
   foldTasks, formatStatusMarkdown, formatStatusText, ledgerPath, parseSince, readEvents, SOURCES, STATES,
 } from '../lib/ledger.mjs';
 import {
-  ackMessage, inbox, isValidAgentId, mailboxPath, pendingReplies, readMailbox, sendMessage,
+  ackMessage, formatForAgent, inbox, isValidAgentId, mailboxPath, parseOutgoing, pendingReplies,
+  readMailbox, sendMessage,
 } from '../lib/mailbox.mjs';
 import {
   launchAgent, listAgents, orcaBin, readAgent, sendToAgent, summarizeAgents,
@@ -18,9 +19,10 @@ import {
 const USAGE = [
   'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>]',
   '        | node bin/team.mjs morning [--ledger <path>] [--vault <dir>] [--runs <dir>] [--out <file>] [--since <ISO|Nh|Nd>] [--quota] [--no-brain] [--now <ISO>]',
-  '        | node bin/team.mjs send --from <agent> [--to <agent|all>] (--body <text> | --body-file <path>) [--reply-to <M-id>] [--expects-reply] [--task <T-id>]',
-  '        | node bin/team.mjs inbox <agent> [--unread] [--json]',
+  '        | node bin/team.mjs send --from <agent> [--to <agent|all|@grup>] (--body <text> | --body-file <path>) [--type <tür>] [--reply-to <M-id>] [--expects-reply] [--task <T-id>]',
+  '        | node bin/team.mjs inbox <agent> [--groups <a,b>] [--all] [--format table|json|agent] [--unread] [--json] [--mark-read]',
   '        | node bin/team.mjs ack <M-id> --by <agent>',
+  '        | node bin/team.mjs send-from-result --from <agent> --file <path> [--task <T-id>]',
   '        | node bin/team.mjs orca list [--json]',
   '        | node bin/team.mjs orca read <session-id> [--limit <N>] [--json]',
   '        | node bin/team.mjs orca send <session-id> (--body <text> | --body-file <path>)',
@@ -129,11 +131,10 @@ async function runStatus(args, deps = {}) {
     const mbPath = resolveStatusMailboxPath(values.ledger);
     if (mbPath) {
       const { records } = await readMailbox(mbPath);
-      const msgCount = records.filter((r) => r.kind === 'msg').length;
-      if (msgCount > 0) {
-        const unreadLead = inbox(records, 'lead', { unreadOnly: true }).length;
+      if (records.length > 0) {
+        const unreadLead = inbox(records, 'lead', { unreadOnly: true, groups: ['lead'] }).length;
         const pending = pendingReplies(records).length;
-        output += `Mesaj kutusu: ${msgCount} mesaj, ${unreadLead} okunmamış (lead), ${pending} yanıt bekleyen\n`;
+        output += `Mesajlar: ${unreadLead} okunmamış, ${pending} cevap bekliyor\n`;
       }
     }
     write(output);
@@ -187,6 +188,7 @@ async function runSend(args) {
         to: { type: 'string' },
         body: { type: 'string' },
         'body-file': { type: 'string' },
+        type: { type: 'string' },
         'reply-to': { type: 'string' },
         'expects-reply': { type: 'boolean' },
         task: { type: 'string' },
@@ -226,8 +228,9 @@ async function runSend(args) {
     from: values.from,
     to: values.to,
     body: bodyText,
+    type: values.type,
     replyTo: values['reply-to'] ?? null,
-    expectsReply: Boolean(values['expects-reply']),
+    expectsReply: Boolean(values['expects-reply']) || values.type === 'ask',
     taskId: values.task ?? null,
     path: mbPath,
   });
@@ -254,6 +257,10 @@ async function runInbox(args) {
       options: {
         unread: { type: 'boolean' },
         json: { type: 'boolean' },
+        groups: { type: 'string' },
+        all: { type: 'boolean' },
+        format: { type: 'string' },
+        'mark-read': { type: 'boolean' },
       },
     }));
   } catch (error) {
@@ -268,19 +275,116 @@ async function runInbox(args) {
     throw new UsageError(`Geçersiz ajan kimliği: ${agent}`);
   }
 
+  const format = values.format ?? (values.json ? 'json' : 'table');
+  if (!['table', 'json', 'agent'].includes(format)) {
+    throw new UsageError(`Geçersiz --format: ${values.format}`);
+  }
+  const groups = values.groups
+    ? values.groups.split(',').map((entry) => entry.trim()).filter(Boolean)
+    : [];
+  const maxAgeHours = values.all ? null : 24;
+
   const mbPath = mailboxPath(process.env);
   if (!mbPath) {
     return 0;
   }
 
   const { records } = await readMailbox(mbPath);
-  const items = inbox(records, agent, { unreadOnly: Boolean(values.unread) });
+  const items = inbox(records, agent, {
+    unreadOnly: Boolean(values.unread),
+    groups,
+    maxAgeHours,
+    now: new Date(),
+  });
 
-  if (values.json) {
+  if (values['mark-read']) {
+    for (const item of items) {
+      await ackMessage({ msgId: item.id, by: agent, path: mbPath });
+    }
+  }
+
+  if (format === 'json') {
     process.stdout.write(`${JSON.stringify(items, null, 2)}\n`);
+  } else if (format === 'agent') {
+    process.stdout.write(formatForAgent(items));
   } else {
     process.stdout.write(formatInboxTable(items));
   }
+  return 0;
+}
+
+async function runSendFromResult(args) {
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        from: { type: 'string' },
+        file: { type: 'string' },
+        task: { type: 'string' },
+      },
+    }));
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+
+  if (positionals.length > 0) {
+    throw new UsageError(`Bilinmeyen argüman: ${positionals.join(' ')}`);
+  }
+  if (values.from === undefined) {
+    throw new UsageError('send-from-result için --from gerekli.');
+  }
+  if (!isValidAgentId(values.from) || values.from === 'all') {
+    throw new UsageError(`Geçersiz gönderici kimliği (--from): ${values.from}`);
+  }
+  if (values.file === undefined) {
+    throw new UsageError('send-from-result için --file gerekli.');
+  }
+
+  const mbPath = mailboxPath(process.env);
+  if (!mbPath) {
+    console.error('team: Mesaj kutusu kapalı.');
+    return 1;
+  }
+
+  let text;
+  try {
+    text = await readFile(resolve(values.file), 'utf8');
+  } catch (error) {
+    throw new UsageError(`Sonuç dosyası okunamadı (${values.file}): ${error.message}`);
+  }
+
+  const outgoing = parseOutgoing(text);
+  const { records } = await readMailbox(mbPath);
+  const messagesById = new Map(
+    records.filter((r) => r.kind === 'msg').map((r) => [r.id, r]),
+  );
+
+  let sent = 0;
+  for (const message of outgoing) {
+    let to = message.to;
+    if (message.type === 'answer') {
+      const parent = message.replyTo ? messagesById.get(message.replyTo) : undefined;
+      if (!parent) continue;
+      to = parent.from;
+    }
+
+    const res = await sendMessage({
+      from: values.from,
+      to,
+      body: message.body,
+      type: message.type,
+      replyTo: message.replyTo ?? null,
+      expectsReply: message.type === 'ask',
+      taskId: values.task ?? null,
+      path: mbPath,
+    });
+    if (res.ok) sent += 1;
+  }
+
+  process.stdout.write(`${sent} mesaj gönderildi.\n`);
   return 0;
 }
 
@@ -648,6 +752,7 @@ export async function main(args = process.argv.slice(2), deps = {}) {
   if (command === 'trace') return runTrace(rest);
   if (command === 'morning') return runMorningCommand(rest);
   if (command === 'send') return runSend(rest);
+  if (command === 'send-from-result') return runSendFromResult(rest);
   if (command === 'inbox') return runInbox(rest);
   if (command === 'ack') return runAck(rest);
   if (command === 'orca') return runOrcaCommand(rest, deps);

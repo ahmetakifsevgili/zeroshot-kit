@@ -251,15 +251,22 @@ Varsayılan çıktı önce açık işleri, ardından onay bekleyenleri (`input_r
 
 Ajanlar arası kısa yapılandırılmış mesajlar, olay defterinden ayrı bir `mailbox.jsonl` dosyasına yalnızca sona eklenerek yazılır. Yol `TEAM_MAILBOX` ortam değişkeniyle belirlenir; ayarlı değilse çözümlenen `TEAM_LEDGER` dizinindeki `mailbox.jsonl` kullanılır (`TEAM_MAILBOX=off` veya `TEAM_LEDGER=off` mesaj kutusunu kapatır).
 
+`msg` kaydında isteğe bağlı `type` alanı `note | ask | answer | done | blocker | heartbeat` değerlerinden birini alır; alan yoksa okurken `expects_reply === true` ise `ask`, değilse `note` sayılır. `send` için `--type` verilmezse `replyTo` varsa `answer`, `--expects-reply` varsa `ask`, yoksa `note` yazılır. `to` bir ajan kimliği, `all` ya da `@all`, `@lead`, `@claude`, `@codex`, `@agy`, `@opencode`, `@idle` grup adreslerinden biri olabilir; grup mesajları yalnız `--groups` ile eşleşen ajanlara ve `@all` herkese (gönderen hariç) görünür.
+
 ```powershell
 node bin/team.mjs send --from lead --to agy-neon --body "İnceleme hazır" --expects-reply --task T-20261216-120000-ab12
+node bin/team.mjs send --from lead --to @agy --type blocker --body "Testler kırmızı"
 node bin/team.mjs send --from agy-neon --reply-to M-20261216-120000-1a2b --body "Tamamlandı"
-node bin/team.mjs inbox agy-neon --unread
-node bin/team.mjs inbox agy-neon --json
+node bin/team.mjs inbox agy-neon --groups agy --unread
+node bin/team.mjs inbox agy-neon --groups agy --format agent --mark-read
+node bin/team.mjs inbox agy-neon --all --json
 node bin/team.mjs ack M-20261216-120000-1a2b --by agy-neon
+node bin/team.mjs send-from-result --from agy-neon --file result.md --task T-20261216-120000-ab12
 ```
 
-`team status`, yalnızca mesaj kutusu dosyası mevcut ve en az bir mesaj içeriyorsa çıktının sonuna `Mesaj kutusu: <n> mesaj, <u> okunmamış (lead), <p> yanıt bekleyen` özet satırını ekler.
+`inbox` varsayılan olarak 24 saatten eski mesajları eler (`--all` sınırı kaldırır); `--format table|json|agent` seçer (`--json` = `--format json`), `--mark-read` gösterilen her mesaj için `ack` yazar. `--format agent` ajanlara verilecek Türkçe mesaj kutusu bölümünü üretir ve gövde satır sonlarını tek boşluğa çevirir. `send-from-result`, sonuç dosyasındaki `## Mesajlar` bölümünden en fazla 5 mesajı ayrıştırır (`- @hedef: metin`, `- cevap M-…: metin`) ve gönderir; `cevap` hedefi ana mesajın göndericisidir, ana mesaj yoksa atlanır. Çıktı `N mesaj gönderildi.` biçimindedir.
+
+`team status`, mesaj kutusu dosyası en az bir kayıt içeriyorsa çıktının sonuna `Mesajlar: <lead için okunmamış> okunmamış, <cevap bekleyen> cevap bekliyor` satırını ekler; kutu yoksa veya boşsa çıktı değişmez.
 
 ### Orca köprüsü
 
