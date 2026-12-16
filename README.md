@@ -261,6 +261,20 @@ node bin/team.mjs ack M-20261216-120000-1a2b --by agy-neon
 
 `team status`, yalnızca mesaj kutusu dosyası mevcut ve en az bir mesaj içeriyorsa çıktının sonuna `Mesaj kutusu: <n> mesaj, <u> okunmamış (lead), <p> yanıt bekleyen` özet satırını ekler.
 
+### Orca köprüsü
+
+Yerel Orca uygulamasında çalışan canlı ajanları (özellikle sahip onayı bekleyenleri) `team status` özetinde gösterir ve Orca CLI üzerinden ajan listeleme, okuma, mesaj gönderme ve başlatma işlemlerini yapar. Köprü yalnızca Orca CLI'ını çağırır; Orca, ajan veya sistem ayarlarını değiştirmez. Onaylar her zaman Orca içinde insan kullanıcıda kalır; köprüde onay/ret komutu yoktur ve izin atlama bayrakları engellenir.
+
+- **Yol:** `ORCA_BIN` ortam değişkeni ile belirlenir (`ORCA_BIN=off` köprüyü kapatır). Ayarlı değilse Windows'ta `%LOCALAPPDATA%\Programs\orca\resources\bin\orca.exe`, diğer platformlarda `orca` kullanılır.
+- **Durum satırı:** `team status` metin çıktısında köprü açık ve en az bir canlı ajan varsa özete `Orca: <toplam> ajan, <bekleyen> seni bekliyor` satırını ekler; Orca kapalıysa veya ulaşılamıyorsa çıktı ve çıkış kodu değişmez.
+
+```powershell
+node bin/team.mjs orca list
+node bin/team.mjs orca read 3217727c-e9b7-4aa0-a0ef-ce69ed0aaf16 --limit 20
+node bin/team.mjs orca send 3217727c-e9b7-4aa0-a0ef-ce69ed0aaf16 --body "Durum nedir?"
+node bin/team.mjs orca launch --agent claude --prompt "Testleri kontrol et" --worktree D:\repos\app
+```
+
 
 ## Konsey
 
