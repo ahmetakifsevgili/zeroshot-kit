@@ -85,7 +85,7 @@
       "roles": ["reviewer"],
       "tier": 2,
       "priority": 90,
-      "thresholds": { "h5": 40, "weekly": 60 },
+      "thresholds": { "h5": 40, "weekly": 99 },
       "harnessArgs": ["--permission-mode", "acceptEdits"],
       "enabled": true
     },
