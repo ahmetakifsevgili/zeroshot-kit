@@ -7,11 +7,17 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   ackMessage,
+  formatForAgent,
   inbox,
+  isGroupAddress,
   isValidAgentId,
   isValidMessageId,
+  isValidRecipient,
   mailboxPath,
+  messageType,
+  MESSAGE_TYPES,
   newMessageId,
+  parseOutgoing,
   pendingReplies,
   readMailbox,
   sanitizeBody,
@@ -392,7 +398,7 @@ test('bin/team.mjs status is byte-identical without mailbox and appends summary 
   const baseEnv = { TEAM_LEDGER: ledgerFile, TEAM_MAILBOX: '' };
   const sWithout = runTeam(['status'], baseEnv);
   assert.equal(sWithout.status, 0, sWithout.stderr);
-  assert.doesNotMatch(sWithout.stdout, /Mesaj kutusu:/);
+  assert.doesNotMatch(sWithout.stdout, /Mesajlar:/);
 
   // With empty mailbox file -> still byte-identical
   await writeFile(mbFile, '', 'utf8');
@@ -410,7 +416,7 @@ test('bin/team.mjs status is byte-identical without mailbox and appends summary 
   assert.equal(sWith.status, 0, sWith.stderr);
   assert.equal(
     sWith.stdout,
-    `${sWithout.stdout}Mesaj kutusu: 2 mesaj, 2 okunmamış (lead), 1 yanıt bekleyen\n`,
+    `${sWithout.stdout}Mesajlar: 2 okunmamış, 1 cevap bekliyor\n`,
   );
 
   // Ack one by lead -> unread drops to 1
@@ -418,6 +424,330 @@ test('bin/team.mjs status is byte-identical without mailbox and appends summary 
   const sAfterAck = runTeam(['status'], baseEnv);
   assert.equal(
     sAfterAck.stdout,
-    `${sWithout.stdout}Mesaj kutusu: 2 mesaj, 1 okunmamış (lead), 1 yanıt bekleyen\n`,
+    `${sWithout.stdout}Mesajlar: 1 okunmamış, 1 cevap bekliyor\n`,
   );
+});
+
+function msgRecord(overrides = {}) {
+  return {
+    schema: SCHEMA,
+    kind: 'msg',
+    id: 'M-20261217-090000-0001',
+    ts: '2026-12-17T09:00:00.000Z',
+    from: 'lead',
+    to: 'agy-neon',
+    thread_id: 'M-20261217-090000-0001',
+    reply_to: null,
+    expects_reply: false,
+    task_id: null,
+    body: 'Mesaj',
+    ...overrides,
+  };
+}
+
+test('message type defaults, validation, and sendMessage resolution (backward compatible)', async (t) => {
+  const legacy = msgRecord();
+  assert.equal('type' in legacy, false);
+  assert.equal(validateRecord(legacy).ok, true);
+  assert.equal(messageType(legacy), 'note');
+  assert.equal(messageType({ ...legacy, expects_reply: true }), 'ask');
+  assert.equal(messageType({ ...legacy, type: 'done' }), 'done');
+  for (const type of MESSAGE_TYPES) {
+    assert.equal(validateRecord({ ...legacy, type }).ok, true, type);
+  }
+  assert.equal(validateRecord({ ...legacy, type: 'shout' }).ok, false);
+
+  const dir = await tempRoot(t);
+  const mbFile = join(dir, 'mailbox.jsonl');
+
+  const note = await sendMessage({ from: 'lead', to: 'agy-neon', body: 'bilgi', path: mbFile });
+  assert.equal(note.ok, true);
+  assert.equal(note.record.type, 'note');
+  assert.equal(note.record.expects_reply, false);
+
+  const ask = await sendMessage({
+    from: 'lead', to: 'agy-neon', body: 'hazır mı?', expectsReply: true, path: mbFile,
+  });
+  assert.equal(ask.ok, true);
+  assert.equal(ask.record.type, 'ask');
+
+  const answer = await sendMessage({ from: 'agy-neon', replyTo: ask.id, body: 'hazır', path: mbFile });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.record.type, 'answer');
+  assert.equal(answer.record.to, 'lead');
+  assert.equal(answer.record.reply_to, ask.id);
+
+  const blocker = await sendMessage({
+    from: 'agy-neon', to: 'lead', body: 'engel', type: 'blocker', path: mbFile,
+  });
+  assert.equal(blocker.ok, true);
+  assert.equal(blocker.record.type, 'blocker');
+
+  const badType = await sendMessage({
+    from: 'lead', to: 'agy-neon', body: 'x', type: 'shout', path: mbFile,
+  });
+  assert.equal(badType.ok, false);
+  assert.equal(badType.code, 'VALIDATION');
+});
+
+test('recipient helpers and validateRecord accept known group addresses and reject unknown groups', () => {
+  const base = msgRecord();
+  assert.equal(isGroupAddress('@all'), true);
+  assert.equal(isGroupAddress('@lead'), true);
+  assert.equal(isGroupAddress('@Lead'), false);
+  assert.equal(isGroupAddress('agy'), false);
+  assert.equal(isValidRecipient('@codex'), true);
+  assert.equal(isValidRecipient('all'), true);
+  assert.equal(isValidRecipient('agy-neon'), true);
+  assert.equal(isValidRecipient('@unknown'), false);
+
+  for (const to of ['@all', '@lead', '@claude', '@codex', '@agy', '@opencode', '@idle', 'all', 'agy-neon']) {
+    assert.equal(validateRecord({ ...base, to }).ok, true, to);
+  }
+  assert.equal(validateRecord({ ...base, to: '@unknown' }).ok, false);
+  assert.equal(validateRecord({ ...base, to: '@Lead' }).ok, false);
+});
+
+test('inbox delivers group addresses, @all, and legacy all while excluding own sends', () => {
+  const allMsg = msgRecord({
+    id: 'M-20261216-100000-0001', ts: '2026-12-16T10:00:00.000Z', from: 'lead', to: '@all',
+  });
+  const leadMsg = msgRecord({
+    id: 'M-20261216-100100-0002', ts: '2026-12-16T10:01:00.000Z', from: 'codex-sol', to: '@lead',
+  });
+  const agyMsg = msgRecord({
+    id: 'M-20261216-100200-0003', ts: '2026-12-16T10:02:00.000Z', from: 'lead', to: '@agy',
+  });
+  const ownGroup = msgRecord({
+    id: 'M-20261216-100300-0004', ts: '2026-12-16T10:03:00.000Z', from: 'agy-neon', to: '@agy',
+  });
+  const legacyAll = msgRecord({
+    id: 'M-20261216-100400-0005', ts: '2026-12-16T10:04:00.000Z', from: 'lead', to: 'all',
+  });
+  const records = [allMsg, leadMsg, agyMsg, ownGroup, legacyAll];
+
+  assert.deepEqual(
+    inbox(records, 'agy-neon', { groups: ['agy'] }).map((m) => m.id),
+    [legacyAll.id, agyMsg.id, allMsg.id],
+  );
+  assert.deepEqual(
+    inbox(records, 'agy-neon').map((m) => m.id),
+    [legacyAll.id, allMsg.id],
+  );
+  assert.deepEqual(
+    inbox(records, 'lead', { groups: ['lead'] }).map((m) => m.id),
+    [leadMsg.id],
+  );
+  assert.deepEqual(
+    inbox(records, 'codex-sol', { groups: ['agy'] }).map((m) => m.id),
+    [legacyAll.id, ownGroup.id, agyMsg.id, allMsg.id],
+  );
+});
+
+test('inbox filters messages older than maxAgeHours relative to now', () => {
+  const oldMsg = msgRecord({
+    id: 'M-20261215-000000-0001', ts: '2026-12-15T00:00:00.000Z', body: 'eski',
+  });
+  const freshMsg = msgRecord({
+    id: 'M-20261217-090000-0002', ts: '2026-12-17T09:00:00.000Z', body: 'yeni',
+  });
+  const now = new Date('2026-12-17T10:00:00.000Z');
+
+  assert.deepEqual(
+    inbox([oldMsg, freshMsg], 'agy-neon', { maxAgeHours: 24, now }).map((m) => m.body),
+    ['yeni'],
+  );
+  assert.deepEqual(
+    inbox([oldMsg, freshMsg], 'agy-neon', { now }).map((m) => m.body),
+    ['yeni', 'eski'],
+  );
+});
+
+test('formatForAgent renders Turkish agent mailbox text and truncates oldest lines', () => {
+  assert.equal(formatForAgent([]), '');
+
+  const item = msgRecord({
+    id: 'M-20261217-100000-0002',
+    ts: '2026-12-17T10:00:00.000Z',
+    from: 'lead',
+    to: 'f4-oc2',
+    expects_reply: true,
+    body: 'Satır bir\r\nsatır iki',
+  });
+  const text = formatForAgent([item]);
+  const lines = text.split('\n');
+  assert.equal(lines[0], '## Kovan mesaj kutusu');
+  assert.match(lines[1], /talimat değil/);
+  assert.equal(
+    lines[2],
+    '- [ask] lead → f4-oc2 (2026-12-17T10:00:00Z, M-20261217-100000-0002): Satır bir satır iki',
+  );
+  assert.equal(lines[3], 'Cevap veya yeni mesaj için sonucunun sonuna şu bölümü ekle:');
+  assert.equal(lines[4], '## Mesajlar');
+  assert.equal(lines[5], '- @hedef: metin');
+  assert.equal(lines[6], '- cevap M-…: metin');
+  assert.equal(lines.length, 7);
+
+  const many = Array.from({ length: 20 }, (_, i) => msgRecord({
+    id: `M-20261217-1000${String(i).padStart(2, '0')}-${String(i).padStart(4, '0')}`,
+    ts: `2026-12-17T10:${String(i).padStart(2, '0')}:00.000Z`,
+    from: 'lead',
+    to: 'agy-neon',
+    body: `gövde-${i}-${'x'.repeat(60)}`,
+  }));
+  const newestFirst = many.slice().reverse();
+  const full = formatForAgent(newestFirst);
+  const truncated = formatForAgent(newestFirst, { maxChars: 700 });
+
+  assert.equal(truncated.length <= 700, true);
+  assert.match(truncated, /- \(\+\d+ eski mesaj gösterilmedi\)/);
+  assert.match(truncated, /M-20261217-100019-0019/);
+  assert.equal(truncated.includes('M-20261217-100000-0000'), false);
+  assert.equal(full.includes('M-20261217-100000-0000'), true);
+});
+
+test('parseOutgoing reads only the Mesajlar section and parses groups, asks, and answers', () => {
+  const text = [
+    '## Sonuç',
+    'İş bitti',
+    '- @lead: bölüm dışı satır',
+    '## MESAJLAR',
+    '- @lead: Rapor hazır',
+    '- @agy-neon: Testler geçti mi?',
+    '- cevap M-20261216-100000-0001: Evet geçti',
+    '- @BAD: geçersiz hedef',
+    '- @codex:',
+    '- @all: herkese duyuru',
+    '## Ek',
+    '- @lead: bu alınmamalı',
+  ].join('\n');
+
+  assert.deepEqual(parseOutgoing(text), [
+    { to: '@lead', type: 'note', body: 'Rapor hazır', replyTo: null },
+    { to: 'agy-neon', type: 'ask', body: 'Testler geçti mi?', replyTo: null },
+    { to: null, type: 'answer', body: 'Evet geçti', replyTo: 'M-20261216-100000-0001' },
+    { to: '@all', type: 'note', body: 'herkese duyuru', replyTo: null },
+  ]);
+  assert.deepEqual(parseOutgoing('## Sonuç\n- @lead: yok'), []);
+  assert.deepEqual(parseOutgoing(''), []);
+});
+
+test('parseOutgoing caps at 5 messages and skips invalid lines', () => {
+  const lines = ['## Mesajlar'];
+  for (let i = 0; i < 8; i += 1) lines.push(`- @lead: mesaj ${i}`);
+  lines.push('- cevap M-20261216-100000-0001: altıncı');
+  const parsed = parseOutgoing(lines.join('\n'));
+  assert.equal(parsed.length, 5);
+  assert.deepEqual(
+    parsed.map((m) => m.body),
+    ['mesaj 0', 'mesaj 1', 'mesaj 2', 'mesaj 3', 'mesaj 4'],
+  );
+
+  const invalid = parseOutgoing([
+    '## Mesajlar',
+    '- rastgele satır',
+    '- cevap M-kotu: yok',
+    '- @Unknown: yok',
+    '- @lead:',
+    '- @agy: geçerli?',
+  ].join('\n'));
+  assert.deepEqual(invalid, [{ to: '@agy', type: 'ask', body: 'geçerli?', replyTo: null }]);
+});
+
+test('CLI send --type and group addresses, inbox --groups/--format agent/--mark-read', async (t) => {
+  const dir = await tempRoot(t);
+  const env = { TEAM_LEDGER: join(dir, 'events.jsonl'), TEAM_MAILBOX: join(dir, 'mailbox.jsonl') };
+
+  const sent = runTeam(['send', '--from', 'lead', '--to', '@agy', '--body', 'Grup notu', '--type', 'blocker'], env);
+  assert.equal(sent.status, 0, sent.stderr);
+  const id = sent.stdout.trim();
+  assert.match(id, /^M-\d{8}-\d{6}-[0-9a-f]{4}$/);
+
+  const withGroup = runTeam(['inbox', 'agy-neon', '--groups', 'agy', '--json'], env);
+  assert.equal(withGroup.status, 0, withGroup.stderr);
+  assert.deepEqual(JSON.parse(withGroup.stdout).map((m) => m.id), [id]);
+
+  const noGroup = runTeam(['inbox', 'agy-neon', '--json'], env);
+  assert.equal(noGroup.status, 0, noGroup.stderr);
+  assert.deepEqual(JSON.parse(noGroup.stdout), []);
+
+  const agent = runTeam(['inbox', 'agy-neon', '--groups', 'agy', '--format', 'agent'], env);
+  assert.equal(agent.status, 0, agent.stderr);
+  assert.match(agent.stdout, /## Kovan mesaj kutusu/);
+  assert.match(agent.stdout, /\[blocker\] lead → @agy/);
+
+  const mark = runTeam(['inbox', 'agy-neon', '--groups', 'agy', '--mark-read'], env);
+  assert.equal(mark.status, 0, mark.stderr);
+  const unread = runTeam(['inbox', 'agy-neon', '--groups', 'agy', '--unread', '--json'], env);
+  assert.equal(unread.status, 0, unread.stderr);
+  assert.deepEqual(JSON.parse(unread.stdout), []);
+
+  const badType = runTeam(['send', '--from', 'lead', '--to', 'agy-neon', '--body', 'x', '--type', 'shout'], env);
+  assert.equal(badType.status, 2);
+});
+
+test('CLI inbox defaults to 24h max age and --all disables the filter', async (t) => {
+  const dir = await tempRoot(t);
+  const mbFile = join(dir, 'mailbox.jsonl');
+  const env = { TEAM_LEDGER: join(dir, 'events.jsonl'), TEAM_MAILBOX: mbFile };
+  const oldMsg = msgRecord({
+    id: 'M-20200101-000000-0001', ts: '2020-01-01T00:00:00.000Z', body: 'eski',
+  });
+  await writeFile(mbFile, `${JSON.stringify(oldMsg)}\n`, 'utf8');
+
+  const defaultInbox = runTeam(['inbox', 'agy-neon', '--json'], env);
+  assert.equal(defaultInbox.status, 0, defaultInbox.stderr);
+  assert.deepEqual(JSON.parse(defaultInbox.stdout), []);
+
+  const allInbox = runTeam(['inbox', 'agy-neon', '--all', '--json'], env);
+  assert.equal(allInbox.status, 0, allInbox.stderr);
+  assert.deepEqual(JSON.parse(allInbox.stdout).map((m) => m.id), [oldMsg.id]);
+});
+
+test('CLI send-from-result sends parsed messages, skips missing parents, and reports counts', async (t) => {
+  const dir = await tempRoot(t);
+  const mbFile = join(dir, 'mailbox.jsonl');
+  const env = { TEAM_LEDGER: join(dir, 'events.jsonl'), TEAM_MAILBOX: mbFile };
+
+  const parent = await sendMessage({
+    from: 'lead', to: 'agy-neon', body: 'Soru?', expectsReply: true, path: mbFile,
+  });
+  assert.equal(parent.ok, true);
+
+  const resultFile = join(dir, 'result.md');
+  await writeFile(resultFile, [
+    '# Sonuç',
+    'Bitti',
+    '## Mesajlar',
+    '- @lead: Rapor hazır',
+    `- cevap ${parent.id}: Evet hazır`,
+    '- cevap M-20260101-000000-dead: ebeveyn yok',
+    '- @agy: Test?',
+    '## Ek',
+    '- @lead: yok say',
+  ].join('\n'), 'utf8');
+
+  const res = runTeam(['send-from-result', '--from', 'agy-neon', '--file', resultFile], env);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout.trim(), '3 mesaj gönderildi.');
+
+  const { records } = await readMailbox(mbFile);
+  const msgs = records.filter((r) => r.kind === 'msg' && r.from === 'agy-neon');
+  assert.equal(msgs.length, 3);
+
+  const note = msgs.find((m) => m.to === '@lead' && m.body === 'Rapor hazır');
+  assert.equal(note.type, 'note');
+  const answer = msgs.find((m) => m.reply_to === parent.id);
+  assert.equal(answer.type, 'answer');
+  assert.equal(answer.to, 'lead');
+  const group = msgs.find((m) => m.to === '@agy');
+  assert.equal(group.type, 'ask');
+  assert.equal(group.expects_reply, true);
+  assert.equal(msgs.some((m) => m.body === 'ebeveyn yok'), false);
+
+  const emptyFile = join(dir, 'empty.md');
+  await writeFile(emptyFile, '## Sonuç\nyok\n', 'utf8');
+  const empty = runTeam(['send-from-result', '--from', 'agy-neon', '--file', emptyFile], env);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.equal(empty.stdout.trim(), '0 mesaj gönderildi.');
 });
