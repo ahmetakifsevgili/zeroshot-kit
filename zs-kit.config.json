@@ -13,6 +13,7 @@
   "quotaCacheSec": 90,
   "postmortem": false,
   "escalate": true,
+  "stuckDetector": "observe",
   "improveTargets": [
     "D:\\devhome\\zeroshot-kit",
     "D:\\devhome\\agent-kit"
