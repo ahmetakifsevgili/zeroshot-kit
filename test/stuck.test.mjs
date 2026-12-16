@@ -98,8 +98,8 @@ test('T43-like log with 8 identical policy diagnostics triggers policy_conflict 
 
 test('normalizeDiagnostic produces identical fingerprints across varying durations, numbers, timestamps, PIDs and temp/worktree paths', () => {
   const a = '[tests] 2026-12-15T10:01:02.123Z pid=4120 FAIL D:\\devhome\\zeroshot\\state-worktrees\\01a2791c\\test\\launch.test.mjs:18:5 expected 12 to equal 15 (250.4ms)';
-  const b = '[tests] 2026-12-15T10:05:45.987Z PID: 9981 FAIL C:\\Users\\ahmet\\AppData\\Local\\Temp\\wt-999\\test\\launch.test.mjs:44:9 expected 99 to equal 15 (1042.8ms)';
-  const c = '[tests] 2026-12-15 11:00:00Z pid 101 FAIL /tmp/zs-run-abc/test/launch.test.mjs:100:2 expected 7 to equal 15 (1.2s)';
+  const b = '[tests] 2026-12-15T10:05:45.987Z PID: 9981 FAIL C:\\Users\\ahmet\\AppData\\Local\\Temp\\wt-999\\test\\launch.test.mjs:44:9 expected 12 to equal 15 (1042.8ms)';
+  const c = '[tests] 2026-12-15 11:00:00Z pid 101 FAIL /tmp/zs-run-abc/test/launch.test.mjs:100:2 expected 12 to equal 15 (1.2s)';
 
   const normA = normalizeDiagnostic(a);
   assert.ok(normA.includes('[tests]'));
@@ -109,6 +109,9 @@ test('normalizeDiagnostic produces identical fingerprints across varying duratio
   assert.equal(fingerprint(a), fingerprint(b));
   assert.equal(fingerprint(a), fingerprint(c));
   assert.match(fingerprint(a), /^[0-9a-f]{16}$/);
+
+  const differentValue = '[tests] 2026-12-15T10:05:45.987Z PID: 9981 FAIL C:\\Users\\ahmet\\AppData\\Local\\Temp\\wt-999\\test\\launch.test.mjs:44:9 expected 99 to equal 15 (1042.8ms)';
+  assert.notEqual(fingerprint(a), fingerprint(differentValue));
 
   const differentFile = '[tests] FAIL test/morning.test.mjs expected 12 to equal 15 (250.4ms)';
   assert.notEqual(fingerprint(a), fingerprint(differentFile));
@@ -125,9 +128,9 @@ test('classifyDiagnostic identifies all known policy rules and falls back to err
 test('error class repeated 3 turns triggers stalled_same_error for normal/critical and null for small', () => {
   const errLines = [
     makeDiagnosticLine(1, '[tests] FAIL test/foo.test.mjs:10:2 AssertionError: expected 1 (12.3ms)'),
-    makeDiagnosticLine(2, '[tests] FAIL test/foo.test.mjs:11:4 AssertionError: expected 2 (45.6ms)'),
-    makeDiagnosticLine(3, '[tests] FAIL test/foo.test.mjs:12:6 AssertionError: expected 3 (78.9ms)'),
-    makeDiagnosticLine(4, '[tests] FAIL test/foo.test.mjs:13:8 AssertionError: expected 4 (99.1ms)'),
+    makeDiagnosticLine(2, '[tests] FAIL test/foo.test.mjs:11:4 AssertionError: expected 1 (45.6ms)'),
+    makeDiagnosticLine(3, '[tests] FAIL test/foo.test.mjs:12:6 AssertionError: expected 1 (78.9ms)'),
+    makeDiagnosticLine(4, '[tests] FAIL test/foo.test.mjs:13:8 AssertionError: expected 1 (99.1ms)'),
   ];
   const diagnostics = parseLogDiagnostics(errLines.join('\n'));
 
@@ -193,8 +196,9 @@ test('broken and truncated NDJSON lines are skipped without throwing', () => {
 
 test('config and CLI options validate stuckDetector values', async (t) => {
   const dir = await tempRoot(t);
-  assert.equal(config.stuckDetector, 'off');
-  assert.equal(stuckDetectorMode(config), 'off');
+  assert.equal(config.stuckDetector, 'observe');
+  assert.equal(stuckDetectorMode(config), 'observe');
+  assert.equal(stuckDetectorMode({}), 'off');
   assert.equal(stuckDetectorMode(config, 'observe'), 'observe');
   assert.throws(() => stuckDetectorMode(config, 'active'), /off veya observe/);
   assert.throws(() => runOptions({ 'stuck-detector': 'active' }), /--stuck-detector off veya observe/);
@@ -345,7 +349,7 @@ test('runTask in off mode never calls readRunLogs and writes no stuck artifacts 
 
   let logCalls = 0;
   const result = await runTask(
-    config,
+    { ...config, stuckDetector: 'off' },
     task,
     runOptions({}),
     routing,
@@ -374,4 +378,59 @@ test('runTask in off mode never calls readRunLogs and writes no stuck artifacts 
   const { events, invalid } = await readEvents(ledgerFile);
   assert.equal(invalid, 0);
   assert.deepEqual(events.map((e) => e.state), ['submitted', 'working', 'failed']);
+});
+
+test('normalizeDiagnostic preserves small assertion values so changing expected/actual produces different fingerprints', () => {
+  assert.notEqual(fingerprint('expected 3 got 4'), fingerprint('expected 3 got 5'));
+  assert.ok(normalizeDiagnostic('expected 3 got 4').includes('expected 3 got 4'));
+  assert.ok(normalizeDiagnostic('expected 3 got 5').includes('expected 3 got 5'));
+});
+
+test('normalizeDiagnostic preserves failing test counts so progress produces different fingerprints', () => {
+  assert.notEqual(fingerprint('5 tests failed'), fingerprint('2 tests failed'));
+  assert.ok(normalizeDiagnostic('5 tests failed').includes('5 tests failed'));
+  assert.ok(normalizeDiagnostic('2 tests failed').includes('2 tests failed'));
+});
+
+test('normalizeDiagnostic keeps same fingerprint across varying timestamps, durations, pids, temp paths and line:col', () => {
+  const first = '[tests] 2026-12-16T08:00:01.000Z pid=1111 FAIL C:\\Users\\ahmet\\AppData\\Local\\Temp\\run-1\\test\\stuck.test.mjs:12:4 AssertionError: expected 3 got 4 (12ms)';
+  const second = '[tests] 2026-12-16T09:15:30.500Z pid=9876 FAIL /tmp/zs-temp-xyz/test/stuck.test.mjs:88:19 AssertionError: expected 3 got 4 (340ms)';
+  assert.equal(normalizeDiagnostic(first), normalizeDiagnostic(second));
+  assert.equal(fingerprint(first), fingerprint(second));
+});
+
+test('normalizeDiagnostic strips 40-char hex ids and 9-digit numbers', () => {
+  const shaA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const shaB = '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432';
+  const msgA = `[tests] commit ${shaA} failed with id 123456789 status 500`;
+  const msgB = `[tests] commit ${shaB} failed with id 987654321 status 500`;
+
+  const normA = normalizeDiagnostic(msgA);
+  assert.equal(normA.includes(shaA), false);
+  assert.equal(normA.includes('123456789'), false);
+  assert.ok(normA.includes('500'));
+  assert.equal(normA, normalizeDiagnostic(msgB));
+  assert.equal(fingerprint(msgA), fingerprint(msgB));
+});
+
+test('evaluateStuck does not trigger stalled_same_error when assertion values change across 3 rounds, but still triggers on 3 identical rounds', () => {
+  const progressing = [
+    { turn: 1, cursor: 'c1', text: '[tests] FAIL test/a.test.mjs:10:2 expected 3 got 4 (12ms)' },
+    { turn: 2, cursor: 'c2', text: '[tests] FAIL test/a.test.mjs:11:2 expected 3 got 5 (24ms)' },
+    { turn: 3, cursor: 'c3', text: '[tests] FAIL test/a.test.mjs:12:2 expected 3 got 6 (36ms)' },
+    { turn: 4, cursor: 'c4', text: '[tests] FAIL test/a.test.mjs:13:2 expected 3 got 7 (48ms)' },
+  ];
+  assert.equal(evaluateStuck(progressing, { risk: 'normal' }), null);
+  assert.equal(evaluateStuck(progressing, { risk: 'critical' }), null);
+
+  const stalled = [
+    { turn: 1, cursor: 'c1', text: '[tests] FAIL test/a.test.mjs:10:2 expected 3 got 4 (12ms)' },
+    { turn: 2, cursor: 'c2', text: '[tests] FAIL test/a.test.mjs:11:2 expected 3 got 4 (24ms)' },
+    { turn: 3, cursor: 'c3', text: '[tests] FAIL test/a.test.mjs:12:2 expected 3 got 4 (36ms)' },
+    { turn: 4, cursor: 'c4', text: '[tests] FAIL test/a.test.mjs:13:2 expected 3 got 4 (48ms)' },
+  ];
+  const trigger = evaluateStuck(stalled, { risk: 'normal' });
+  assert.equal(trigger?.class, 'stalled_same_error');
+  assert.equal(trigger?.turn, 3);
+  assert.equal(trigger?.wastedTurns, 1);
 });
