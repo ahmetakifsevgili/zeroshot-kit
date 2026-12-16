@@ -24,8 +24,8 @@ try {
   if (!test) throw new Error('test command was not pinned before the author ran');
   ({ command } = test);
 
-  const policy = test.allowPolicyEdits ? { ok: true } : await checkPolicyPaths('.');
-  const scope = policy.ok ? await checkAllowedPaths('.', test.allowedPaths, test.testGlobs) : policy;
+  const policy = test.allowPolicyEdits ? { ok: true } : await checkPolicyPaths('.', undefined, test.baseCommit);
+  const scope = policy.ok ? await checkAllowedPaths('.', test.allowedPaths, test.testGlobs, test.baseCommit) : policy;
   if (!scope.ok) {
     process.stderr.write(`${scope.message}\n`);
     send('rejected', scope.message);
