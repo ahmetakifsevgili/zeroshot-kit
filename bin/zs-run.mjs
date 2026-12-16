@@ -18,6 +18,8 @@ async function main() {
     risk: { type: 'string' }, targets: { type: 'string', multiple: true },
     'allowed-paths': { type: 'string', multiple: true },
     escalate: { type: 'boolean' },
+    council: { type: 'boolean' },
+    'no-council-auto': { type: 'boolean' },
     'stuck-detector': { type: 'string' },
     'check-source': { type: 'string' },
   } });
@@ -49,7 +51,9 @@ async function main() {
     allowPolicyEdits: values['allow-policy-edits'],
     allowedPaths: values['allowed-paths']?.flatMap((value) => value.split(',').map((pattern) => pattern.trim())),
     risk: values.risk, targets: values.targets?.flatMap((value) => value.split(',').map((target) => target.trim())),
+    ...(values.council ? { council: true } : {}),
   };
+  if (values['no-council-auto']) config.councilAuto = false;
   await validateTask(task);
   const routing = await prepareRouting(config, values);
   if (!options.dryRun) await refreshLaunchQuota(config, routing);
