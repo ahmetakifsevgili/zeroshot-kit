@@ -11,6 +11,9 @@ import {
 import {
   ackMessage, inbox, isValidAgentId, mailboxPath, pendingReplies, readMailbox, sendMessage,
 } from '../lib/mailbox.mjs';
+import {
+  launchAgent, listAgents, orcaBin, readAgent, sendToAgent, summarizeAgents,
+} from '../lib/orca.mjs';
 
 const USAGE = [
   'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>]',
@@ -18,11 +21,33 @@ const USAGE = [
   '        | node bin/team.mjs send --from <agent> [--to <agent|all>] (--body <text> | --body-file <path>) [--reply-to <M-id>] [--expects-reply] [--task <T-id>]',
   '        | node bin/team.mjs inbox <agent> [--unread] [--json]',
   '        | node bin/team.mjs ack <M-id> --by <agent>',
+  '        | node bin/team.mjs orca list [--json]',
+  '        | node bin/team.mjs orca read <session-id> [--limit <N>] [--json]',
+  '        | node bin/team.mjs orca send <session-id> (--body <text> | --body-file <path>)',
+  '        | node bin/team.mjs orca launch --agent <id> --prompt <text> [--worktree <dir>] [--model <id>] [--effort <lvl>] [--surface chat|terminal] [--json]',
 ].join('\n');
 
 class UsageError extends Error {}
 
-async function runStatus(args) {
+export async function formatOrcaStatusLine(opts = {}) {
+  const env = opts.env ?? process.env;
+  if (!orcaBin(env)) return '';
+  const listFn = opts.listAgents ?? listAgents;
+  const res = await listFn({
+    env,
+    exec: opts.exec,
+    timeoutMs: opts.timeoutMs ?? 5000,
+  });
+  if (!res?.ok) return '';
+  const agents = Array.isArray(res.agents)
+    ? res.agents
+    : (Array.isArray(res.result?.agents) ? res.result.agents : []);
+  const summary = summarizeAgents(agents);
+  if (summary.total <= 0) return '';
+  return `Orca: ${summary.total} ajan, ${summary.blocked} seni bekliyor\n`;
+}
+
+async function runStatus(args, deps = {}) {
   let values;
   let positionals;
   try {
@@ -88,10 +113,19 @@ async function runStatus(args) {
     await writeFile(mdPath, markdown, 'utf8');
   }
 
+  const write = deps.write ?? ((text) => process.stdout.write(text));
+
   if (values.json) {
-    process.stdout.write(`${JSON.stringify({ tasks, invalid, violations }, null, 2)}\n`);
+    write(`${JSON.stringify({ tasks, invalid, violations }, null, 2)}\n`);
   } else {
     let output = formatStatusText({ tasks, invalid, violations, windowStartMs, windowLabel });
+    const statusLineFn = deps.formatOrcaStatusLine ?? formatOrcaStatusLine;
+    output += await statusLineFn({
+      env: deps.env ?? process.env,
+      exec: deps.orcaExec,
+      listAgents: deps.listAgents,
+      timeoutMs: 5000,
+    });
     const mbPath = resolveStatusMailboxPath(values.ledger);
     if (mbPath) {
       const { records } = await readMailbox(mbPath);
@@ -102,7 +136,7 @@ async function runStatus(args) {
         output += `Mesaj kutusu: ${msgCount} mesaj, ${unreadLead} okunmamış (lead), ${pending} yanıt bekleyen\n`;
       }
     }
-    process.stdout.write(output);
+    write(output);
   }
 
   return 0;
@@ -374,18 +408,254 @@ export async function runMorningCommand(args, write = (text) => process.stdout.w
   }
 }
 
-export async function main(args = process.argv.slice(2)) {
+function formatOrcaPreview(text, maxLen = 60) {
+  if (typeof text !== 'string') return '';
+  const singleLine = text.replace(/\s+/g, ' ').trim();
+  if (singleLine.length <= maxLen) return singleLine;
+  return `${singleLine.slice(0, maxLen - 1)}…`;
+}
+
+export function formatOrcaAgentTable(agents) {
+  const list = Array.isArray(agents) ? agents : [];
+  if (list.length === 0) return '(ajan yok)\n';
+  const headers = ['Oturum', 'Ajan', 'Durum', 'Başlık', 'Son mesaj'];
+  const rows = list.map((item) => [
+    String(item?.orcaSessionId ?? ''),
+    String(item?.agent ?? ''),
+    String(item?.state ?? ''),
+    formatOrcaPreview(item?.title ?? '', 60),
+    formatOrcaPreview(item?.lastAssistantMessage ?? '', 60),
+  ]);
+  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  const fmtRow = (cols) => cols.map((c, i) => (i === cols.length - 1 ? c : c.padEnd(widths[i]))).join(' | ');
+  const sep = widths.map((w) => '-'.repeat(w)).join('-+-');
+  return `${[fmtRow(headers), sep, ...rows.map(fmtRow)].join('\n')}\n`;
+}
+
+export function formatOrcaEntries(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  if (list.length === 0) return '';
+  const lines = list.map((entry) => {
+    const kind = entry?.kind;
+    if (kind === 'message') {
+      const label = entry.role === 'user' ? 'kullanıcı' : 'ajan';
+      return `[${label}] ${entry.text ?? ''}`;
+    }
+    if (kind === 'tool') {
+      const name = entry.name ?? '';
+      const state = entry.state ?? '';
+      return state ? `[araç] ${name} (${state})` : `[araç] ${name}`;
+    }
+    if (kind === 'approval') {
+      const tag = entry.pending === true ? 'ONAY BEKLİYOR' : 'onay';
+      return `[${tag}] ${entry.text ?? ''}`;
+    }
+    const unknownKind = typeof kind === 'string' && kind ? kind : 'bilinmiyor';
+    return `[${unknownKind}]`;
+  });
+  return `${lines.join('\n')}\n`;
+}
+
+function handleOrcaError(res, writeErr) {
+  if (res.code === 'VALIDATION') {
+    throw new UsageError(res.error);
+  }
+  if (res.code === 'DISABLED') {
+    writeErr('team: Orca köprüsü kapalı.\n');
+    return 1;
+  }
+  if (res.code === 'UNAVAILABLE') {
+    writeErr('team: Orca çalışmıyor veya ulaşılamıyor.\n');
+    return 1;
+  }
+  if (res.code === 'ORCA_ERROR') {
+    const code = res.orcaCode ?? 'unknown';
+    const message = res.orcaMessage ?? res.error;
+    writeErr(`team: Orca hatası (${code}): ${message}\n`);
+    return 1;
+  }
+  writeErr(`team: ${res.error}\n`);
+  return 1;
+}
+
+async function runOrcaCommand(args, deps = {}) {
+  const [subcommand, ...rest] = args;
+  const write = deps.write ?? ((text) => process.stdout.write(text));
+  const writeErr = deps.writeErr ?? ((text) => process.stderr.write(text));
+  const orcaOpts = {
+    env: deps.env ?? process.env,
+    exec: deps.orcaExec,
+  };
+
+  if (subcommand === 'list') {
+    let values;
+    let positionals;
+    try {
+      ({ values, positionals } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: {
+          json: { type: 'boolean' },
+        },
+      }));
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+    if (positionals.length > 0) {
+      throw new UsageError(`Bilinmeyen argüman: ${positionals.join(' ')}`);
+    }
+    const res = await listAgents(orcaOpts);
+    if (!res.ok) return handleOrcaError(res, writeErr);
+    if (values.json) {
+      write(`${JSON.stringify(res.result, null, 2)}\n`);
+    } else {
+      write(formatOrcaAgentTable(res.agents));
+    }
+    return 0;
+  }
+
+  if (subcommand === 'read') {
+    let values;
+    let positionals;
+    try {
+      ({ values, positionals } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: {
+          limit: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+      }));
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+    if (positionals.length !== 1) {
+      throw new UsageError('orca read için tam olarak bir oturum kimliği gerekli.');
+    }
+    let limit;
+    if (values.limit !== undefined) {
+      if (!/^[1-9]\d*$/.test(values.limit)) {
+        throw new UsageError(`Geçersiz --limit değeri: ${values.limit}`);
+      }
+      limit = Number(values.limit);
+    }
+    const res = await readAgent(positionals[0], { limit }, orcaOpts);
+    if (!res.ok) return handleOrcaError(res, writeErr);
+    if (values.json) {
+      write(`${JSON.stringify(res.result, null, 2)}\n`);
+    } else {
+      write(formatOrcaEntries(res.result?.entries ?? []));
+    }
+    return 0;
+  }
+
+  if (subcommand === 'send') {
+    let values;
+    let positionals;
+    try {
+      ({ values, positionals } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: {
+          body: { type: 'string' },
+          'body-file': { type: 'string' },
+        },
+      }));
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+    if (positionals.length !== 1) {
+      throw new UsageError('orca send için tam olarak bir oturum kimliği gerekli.');
+    }
+    if (values.body !== undefined && values['body-file'] !== undefined) {
+      throw new UsageError('--body ve --body-file birlikte kullanılamaz.');
+    }
+    if (values.body === undefined && values['body-file'] === undefined) {
+      throw new UsageError('--body veya --body-file gerekli.');
+    }
+    let bodyText = values.body;
+    if (values['body-file'] !== undefined) {
+      try {
+        bodyText = await readFile(resolve(values['body-file']), 'utf8');
+      } catch (error) {
+        throw new UsageError(`Gövde dosyası okunamadı (${values['body-file']}): ${error.message}`);
+      }
+    }
+    const res = await sendToAgent(positionals[0], bodyText, orcaOpts);
+    if (!res.ok) return handleOrcaError(res, writeErr);
+    write('gönderildi\n');
+    return 0;
+  }
+
+  if (subcommand === 'launch') {
+    let values;
+    let positionals;
+    try {
+      ({ values, positionals } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: {
+          agent: { type: 'string' },
+          prompt: { type: 'string' },
+          worktree: { type: 'string' },
+          model: { type: 'string' },
+          effort: { type: 'string' },
+          surface: { type: 'string' },
+          json: { type: 'boolean' },
+        },
+      }));
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+    if (positionals.length > 0) {
+      throw new UsageError(`Bilinmeyen argüman: ${positionals.join(' ')}`);
+    }
+    if (values.agent === undefined) {
+      throw new UsageError('orca launch için --agent gerekli.');
+    }
+    if (values.prompt === undefined) {
+      throw new UsageError('orca launch için --prompt gerekli.');
+    }
+    const res = await launchAgent({
+      agent: values.agent,
+      prompt: values.prompt,
+      worktree: values.worktree,
+      model: values.model,
+      effort: values.effort,
+      surface: values.surface,
+    }, orcaOpts);
+    if (!res.ok) return handleOrcaError(res, writeErr);
+    if (values.json) {
+      write(`${JSON.stringify(res.result, null, 2)}\n`);
+    } else if (
+      res.result
+      && typeof res.result === 'object'
+      && typeof res.result.orcaSessionId === 'string'
+      && res.result.orcaSessionId
+    ) {
+      write(`${res.result.orcaSessionId}\n`);
+    } else {
+      write(`${JSON.stringify(res.result, null, 2)}\n`);
+    }
+    return 0;
+  }
+
+  throw new UsageError(subcommand ? `Bilinmeyen orca alt komutu: ${subcommand}` : 'orca için alt komut gerekli (list, read, send, launch).');
+}
+
+export async function main(args = process.argv.slice(2), deps = {}) {
   const [command, ...rest] = args;
   if (command === 'trace') return runTrace(rest);
   if (command === 'morning') return runMorningCommand(rest);
   if (command === 'send') return runSend(rest);
   if (command === 'inbox') return runInbox(rest);
   if (command === 'ack') return runAck(rest);
+  if (command === 'orca') return runOrcaCommand(rest, deps);
   if (command !== 'status') {
     console.error(USAGE);
     return 2;
   }
-  return runStatus(rest);
+  return runStatus(rest, deps);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
