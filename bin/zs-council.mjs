@@ -3,33 +3,10 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultConfig, readConfig } from '../lib/config.mjs';
-import { runCouncil, shouldConvene } from '../lib/council.mjs';
+import { resolveCouncilChair, runCouncil, selectCouncilMembers, shouldConvene } from '../lib/council.mjs';
 import { runMember } from '../lib/council-runner.mjs';
 import { newTaskId } from '../lib/ledger.mjs';
 import { readQuota } from '../lib/quota.mjs';
-import { rankLanes } from '../lib/route.mjs';
-
-const TARGET_FAMILIES = ['anthropic', 'google', 'openai'];
-
-function selectDefaultMembers(lanes, quota, risk) {
-  const ranked = rankLanes({
-    lanes,
-    quota: quota ?? {},
-    now: new Date(),
-    risk,
-  });
-  const candidates = ranked.reviewers.available.length > 0
-    ? ranked.reviewers.available
-    : lanes.filter((l) => l.enabled);
-
-  const chosen = [];
-  for (const family of TARGET_FAMILIES) {
-    const match = candidates.find((l) => l.family === family)
-      ?? lanes.find((l) => l.enabled && l.family === family);
-    if (match) chosen.push(match);
-  }
-  return chosen;
-}
 
 async function resolveQuestion(raw) {
   if (!raw) throw new Error('--question gerekli');
@@ -97,15 +74,10 @@ export async function main(args = process.argv.slice(2), deps = {}) {
       return found;
     });
   } else {
-    members = selectDefaultMembers(config.lanes, quotaRows, risk);
+    members = selectCouncilMembers(config.lanes, quotaRows, risk);
   }
 
-  const chair = values.chair
-    ? config.lanes.find((l) => l.id === values.chair)
-    : (config.lanes.find((l) => l.id === config.councilChair && l.enabled !== false) ?? members[0]);
-  if (values.chair && !chair) {
-    throw new Error(`Bilinmeyen chair lane: ${values.chair}`);
-  }
+  const chair = resolveCouncilChair(config, members, values.chair);
 
   if (values['dry-run']) {
     console.log('Konsey (dry-run):');
@@ -122,7 +94,7 @@ export async function main(args = process.argv.slice(2), deps = {}) {
     : join(cwd, '.zeroshot-council', newTaskId());
 
   const result = await runCouncilFn(
-    { question, evidence, members, chair, cwd, runDir, quotaRows, explicit: values.explicit },
+    { question, evidence, members, chair, cwd, runDir, quotaRows, explicit: values.explicit, chairExplicit: Boolean(values.chair) },
     { runMember: runMemberFn },
   );
 
