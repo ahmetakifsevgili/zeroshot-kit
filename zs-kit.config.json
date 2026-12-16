@@ -12,7 +12,7 @@
   "quotaTimeoutMs": 125000,
   "quotaCacheSec": 90,
   "postmortem": false,
-  "escalate": false,
+  "escalate": true,
   "improveTargets": [
     "D:\\devhome\\zeroshot-kit",
     "D:\\devhome\\agent-kit"
