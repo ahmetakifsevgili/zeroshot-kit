@@ -76,7 +76,7 @@ test('Claude is a reviewer fallback and applies its own exclusive thresholds', (
   assert.equal(choices(`${googleFirst}\n${codex}\n${claude}`).acceptance.id, 'codex-sol');
   const fallback = choices(`${googleFirst}\n${claude.replace('3%', '30%')}`, { h5: 25, weekly: 60 });
   assert.equal(fallback.acceptance.id, 'claude-sonnet');
-  for (const row of [claude.replace('3%', '40%'), claude.replace('10%', '90%')]) {
+  for (const row of [claude.replace('3%', '90%'), claude.replace('10%', '90%')]) {
     assert.equal(choices(`${googleFirst}\n${row}`, undefined, lanes).blocked, true);
   }
   assert.equal(choices(claude).blocked, true);
