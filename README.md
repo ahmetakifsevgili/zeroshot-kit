@@ -247,6 +247,20 @@ Girdi yollarını `--ledger`, `--vault` ve `--runs`; çıktı yolunu `--out` ile
 
 Varsayılan çıktı önce açık işleri, ardından onay bekleyenleri (`input_required` + `needs`), sonra seçili pencere (varsayılan 24 saat) içinde biten/başarısız işleri, en sonda ihlal ve geçersiz satır sayılarını kısa Türkçe metin olarak gösterir. `--json` `{ tasks, invalid, violations }` nesnesini yazar, `--md <dosya>` aynı özeti telefonda okunacak Markdown olarak kaydeder. Bilinmeyen komut kullanım bilgisini yazıp çıkış kodu `2` ile sonlanır.
 
+### Ajan mesaj kutusu (`kovan-msg/1`)
+
+Ajanlar arası kısa yapılandırılmış mesajlar, olay defterinden ayrı bir `mailbox.jsonl` dosyasına yalnızca sona eklenerek yazılır. Yol `TEAM_MAILBOX` ortam değişkeniyle belirlenir; ayarlı değilse çözümlenen `TEAM_LEDGER` dizinindeki `mailbox.jsonl` kullanılır (`TEAM_MAILBOX=off` veya `TEAM_LEDGER=off` mesaj kutusunu kapatır).
+
+```powershell
+node bin/team.mjs send --from lead --to agy-neon --body "İnceleme hazır" --expects-reply --task T-20261216-120000-ab12
+node bin/team.mjs send --from agy-neon --reply-to M-20261216-120000-1a2b --body "Tamamlandı"
+node bin/team.mjs inbox agy-neon --unread
+node bin/team.mjs inbox agy-neon --json
+node bin/team.mjs ack M-20261216-120000-1a2b --by agy-neon
+```
+
+`team status`, yalnızca mesaj kutusu dosyası mevcut ve en az bir mesaj içeriyorsa çıktının sonuna `Mesaj kutusu: <n> mesaj, <u> okunmamış (lead), <p> yanıt bekleyen` özet satırını ekler.
+
 
 ## Konsey
 

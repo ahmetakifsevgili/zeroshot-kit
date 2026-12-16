@@ -1,5 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { readConfig, defaultConfig } from '../lib/config.mjs';
@@ -8,8 +8,17 @@ import { runMorning } from '../lib/morning.mjs';
 import {
   foldTasks, formatStatusMarkdown, formatStatusText, ledgerPath, parseSince, readEvents, SOURCES, STATES,
 } from '../lib/ledger.mjs';
+import {
+  ackMessage, inbox, isValidAgentId, mailboxPath, pendingReplies, readMailbox, sendMessage,
+} from '../lib/mailbox.mjs';
 
-const USAGE = 'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>] | node bin/team.mjs morning [--ledger <path>] [--vault <dir>] [--runs <dir>] [--out <file>] [--since <ISO|Nh|Nd>] [--quota] [--no-brain] [--now <ISO>]';
+const USAGE = [
+  'Kullanım: node bin/team.mjs status [--ledger <path>] [--json] [--md <file>] [--state <s>] [--since <ISO|Nh|Nd>] [--source <s>]',
+  '        | node bin/team.mjs morning [--ledger <path>] [--vault <dir>] [--runs <dir>] [--out <file>] [--since <ISO|Nh|Nd>] [--quota] [--no-brain] [--now <ISO>]',
+  '        | node bin/team.mjs send --from <agent> [--to <agent|all>] (--body <text> | --body-file <path>) [--reply-to <M-id>] [--expects-reply] [--task <T-id>]',
+  '        | node bin/team.mjs inbox <agent> [--unread] [--json]',
+  '        | node bin/team.mjs ack <M-id> --by <agent>',
+].join('\n');
 
 class UsageError extends Error {}
 
@@ -82,9 +91,210 @@ async function runStatus(args) {
   if (values.json) {
     process.stdout.write(`${JSON.stringify({ tasks, invalid, violations }, null, 2)}\n`);
   } else {
-    process.stdout.write(formatStatusText({ tasks, invalid, violations, windowStartMs, windowLabel }));
+    let output = formatStatusText({ tasks, invalid, violations, windowStartMs, windowLabel });
+    const mbPath = resolveStatusMailboxPath(values.ledger);
+    if (mbPath) {
+      const { records } = await readMailbox(mbPath);
+      const msgCount = records.filter((r) => r.kind === 'msg').length;
+      if (msgCount > 0) {
+        const unreadLead = inbox(records, 'lead', { unreadOnly: true }).length;
+        const pending = pendingReplies(records).length;
+        output += `Mesaj kutusu: ${msgCount} mesaj, ${unreadLead} okunmamış (lead), ${pending} yanıt bekleyen\n`;
+      }
+    }
+    process.stdout.write(output);
   }
 
+  return 0;
+}
+
+function resolveStatusMailboxPath(ledgerFlag) {
+  const hasExplicitMailbox = Object.keys(process.env).some(
+    (k) => (process.platform === 'win32' ? k.toUpperCase() === 'TEAM_MAILBOX' : k === 'TEAM_MAILBOX')
+      && process.env[k] !== undefined && String(process.env[k]).trim() !== '',
+  );
+  if (hasExplicitMailbox) return mailboxPath(process.env);
+  if (ledgerFlag) return join(dirname(resolve(ledgerFlag)), 'mailbox.jsonl');
+  return mailboxPath(process.env);
+}
+
+function formatInboxPreview(body) {
+  const singleLine = body.replace(/\s+/g, ' ').trim();
+  if (singleLine.length <= 80) return singleLine;
+  return `${singleLine.slice(0, 79)}…`;
+}
+
+function formatInboxTable(items) {
+  if (items.length === 0) return '(mesaj yok)\n';
+  const headers = ['ID', 'Zaman', 'Kimden', 'Mesaj', 'Okundu', 'Yanıt'];
+  const rows = items.map((item) => [
+    item.id,
+    item.ts,
+    item.from,
+    formatInboxPreview(item.body),
+    item.read ? 'evet' : 'hayır',
+    item.expects_reply ? 'evet' : 'hayır',
+  ]);
+  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  const fmtRow = (cols) => cols.map((c, i) => (i === cols.length - 1 ? c : c.padEnd(widths[i]))).join(' | ');
+  const sep = widths.map((w) => '-'.repeat(w)).join('-+-');
+  return `${[fmtRow(headers), sep, ...rows.map(fmtRow)].join('\n')}\n`;
+}
+
+async function runSend(args) {
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        from: { type: 'string' },
+        to: { type: 'string' },
+        body: { type: 'string' },
+        'body-file': { type: 'string' },
+        'reply-to': { type: 'string' },
+        'expects-reply': { type: 'boolean' },
+        task: { type: 'string' },
+      },
+    }));
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+
+  if (positionals.length > 0) {
+    throw new UsageError(`Bilinmeyen argüman: ${positionals.join(' ')}`);
+  }
+
+  const mbPath = mailboxPath(process.env);
+  if (!mbPath) {
+    console.error('team: Mesaj kutusu kapalı.');
+    return 1;
+  }
+
+  if (values.body !== undefined && values['body-file'] !== undefined) {
+    throw new UsageError('--body ve --body-file birlikte kullanılamaz.');
+  }
+  if (values.body === undefined && values['body-file'] === undefined) {
+    throw new UsageError('--body veya --body-file gerekli.');
+  }
+
+  let bodyText = values.body;
+  if (values['body-file'] !== undefined) {
+    try {
+      bodyText = await readFile(resolve(values['body-file']), 'utf8');
+    } catch (error) {
+      throw new UsageError(`Gövde dosyası okunamadı (${values['body-file']}): ${error.message}`);
+    }
+  }
+
+  const res = await sendMessage({
+    from: values.from,
+    to: values.to,
+    body: bodyText,
+    replyTo: values['reply-to'] ?? null,
+    expectsReply: Boolean(values['expects-reply']),
+    taskId: values.task ?? null,
+    path: mbPath,
+  });
+
+  if (!res.ok) {
+    if (res.code === 'VALIDATION') {
+      throw new UsageError(res.error);
+    }
+    console.error(`team: ${res.error}`);
+    return 1;
+  }
+
+  process.stdout.write(`${res.id}\n`);
+  return 0;
+}
+
+async function runInbox(args) {
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        unread: { type: 'boolean' },
+        json: { type: 'boolean' },
+      },
+    }));
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+
+  if (positionals.length !== 1) {
+    throw new UsageError('inbox için tam olarak bir ajan kimliği gerekli.');
+  }
+  const [agent] = positionals;
+  if (!isValidAgentId(agent) || agent === 'all') {
+    throw new UsageError(`Geçersiz ajan kimliği: ${agent}`);
+  }
+
+  const mbPath = mailboxPath(process.env);
+  if (!mbPath) {
+    return 0;
+  }
+
+  const { records } = await readMailbox(mbPath);
+  const items = inbox(records, agent, { unreadOnly: Boolean(values.unread) });
+
+  if (values.json) {
+    process.stdout.write(`${JSON.stringify(items, null, 2)}\n`);
+  } else {
+    process.stdout.write(formatInboxTable(items));
+  }
+  return 0;
+}
+
+async function runAck(args) {
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        by: { type: 'string' },
+      },
+    }));
+  } catch (error) {
+    throw new UsageError(error.message);
+  }
+
+  if (positionals.length !== 1) {
+    throw new UsageError('ack için tam olarak bir mesaj kimliği gerekli.');
+  }
+  const [msgId] = positionals;
+
+  const mbPath = mailboxPath(process.env);
+  if (!mbPath) {
+    console.error('team: Mesaj kutusu kapalı.');
+    return 1;
+  }
+
+  const res = await ackMessage({
+    msgId,
+    by: values.by,
+    path: mbPath,
+  });
+
+  if (!res.ok) {
+    if (res.code === 'VALIDATION') {
+      throw new UsageError(res.error);
+    }
+    console.error(`team: ${res.error}`);
+    return 1;
+  }
+
+  if (res.alreadyAcked) {
+    process.stdout.write('zaten okundu\n');
+  } else {
+    process.stdout.write(`okundu: ${msgId}\n`);
+  }
   return 0;
 }
 
@@ -168,6 +378,9 @@ export async function main(args = process.argv.slice(2)) {
   const [command, ...rest] = args;
   if (command === 'trace') return runTrace(rest);
   if (command === 'morning') return runMorningCommand(rest);
+  if (command === 'send') return runSend(rest);
+  if (command === 'inbox') return runInbox(rest);
+  if (command === 'ack') return runAck(rest);
   if (command !== 'status') {
     console.error(USAGE);
     return 2;
