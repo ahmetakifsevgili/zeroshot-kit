@@ -1,5 +1,52 @@
 # Zeroshot Kit
 
+Kod yazan yapay zekâ ajanlarını seçen, çalıştıran ve denetleyen komut satırı aracı.
+[Kovan](https://github.com/ahmetakifsevgili/kovan) ajan sisteminin görev yürütme parçasıdır.
+
+## Hangi sorunu çözüyor?
+
+- **Ajan "bitti" der ama iş bitmemiştir.** Yazar tamamladıktan sonra testler modelden bağımsız çalışır. Testler geçmeden inceleme açılmaz.
+- **Model kendi hatasını kaçırabilir.** Kodu inceleyen ajan, yazandan farklı bir model ailesinden seçilir.
+- **Abonelik kotaları sınırlıdır.** Yazar ve inceleyici, görevin riskine ve kalan kotaya göre seçilir.
+- **Bazı görevler takılır.** Başarısız görev daha güçlü bir modelle yeniden denenebilir. Hata tekrarlanırsa ya da testlerle inceleme çelişirse birden çok modelden görüş alınır.
+
+## Akış
+
+```mermaid
+flowchart LR
+    Gorev["Görev ve risk"] --> Secim["Kotaya göre yazar ve inceleyici seçimi"]
+    Secim --> Yazar["Yazar ajan"]
+    Yazar --> Test{"Testler geçti mi?"}
+    Test -->|hayır| Yazar
+    Test -->|evet| Inceleme{"Farklı aileden inceleme"}
+    Inceleme -->|ret| Yazar
+    Inceleme -->|onay| Bitti["Görev tamam"]
+```
+
+## Öne çıkan parçalar
+
+| Parça | Ne yapar? |
+|---|---|
+| Şerit seçimi | Riski (`small`, `normal`, `critical`) ve canlı kotayı okuyup yazar ile inceleyiciyi eşler |
+| Test kapısı | Tanımlı testleri çalıştırır, çıktısını sonraki yazar turuna verir, test dosyalarını varsayılan olarak sabitler |
+| Konsey | Bağımsız görüş, anonim eleştiri ve başkan sentezi olmak üzere üç aşamada karar üretir |
+| Takım defteri | Bütün koşuları tek olay kaydında toplar, durum ve sabah özeti çıkarır |
+| Altın görevler | Sabit görevleri tekrar tekrar çalıştırıp sistemin tutarlılığını ölçer |
+
+## Ne bana ait, ne dışarıdan?
+
+- **Bu repodaki araç** (`bin/`, `lib/`, `test/`): Yapay zekâ destekli geliştirmeyle hazırladığım kod.
+- **[Zeroshot](https://github.com/the-open-engine/zeroshot):** Ajanları çalıştıran açık kaynak motor. Ayrı kurulur, bu repoda yer almaz.
+- **`docs-ref/`:** Zeroshot belgelerinden çevrimdışı başvuru için alınan kopyalar. MIT lisanslıdır, telif hakkı (c) 2026 The Open Engine Company ([lisans](https://github.com/the-open-engine/zeroshot/blob/main/LICENSE)). Yalnızca `team-runtime-routing.reference.mjs` kendi önceki sürümümdendir.
+
+## Durum
+
+Kişisel kullanım için geliştiriliyor. Windows üzerinde çalışır, varsayılan yollar kendi bilgisayarıma göredir.
+
+---
+
+# Teknik belge
+
 Zeroshot 17.8.0’ın `software-change` akışında yazar ve inceleyicileri canlı abonelik kotasına ve etkin OpenRouter bağlantılarına göre seçer. Yazar tamamladıktan sonra modelsiz test kapısı çalışır. Başarılı test incelemeleri açar. Başarısız testin çıktısı bir sonraki yazar turuna gider. Kabul ve kod incelemeleri aynı şeridi kullanabilir. İnceleyicinin sağlayıcı ailesi yazardan farklı olmalıdır.
 
 ## Kurulum ve kullanım
